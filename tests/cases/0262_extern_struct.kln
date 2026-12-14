@@ -1,0 +1,4 @@
+// expect: 7
+extern struct Pair { x: i32,y: i32 }
+fn main() -> i32 { value := Pair{x:3,y:4}
+return value.x+value.y }

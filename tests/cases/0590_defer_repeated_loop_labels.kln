@@ -1,0 +1,15 @@
+// expect: 7
+union Failure { Missing: void }
+fn append(count: *i32, value: i32) { count.* = count.* * 10 + value }
+fn find() -> i32!Failure { return ok(7) }
+fn work(count: *i32) {
+    defer append(count, find() else |error| {
+        for index in 0..1 { count.* += index }
+        return
+    })
+    if count.* == 0 { return }
+}
+fn main() -> i32 { count := 0
+    work(&count)
+    return count
+}

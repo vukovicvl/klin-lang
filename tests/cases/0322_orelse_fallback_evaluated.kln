@@ -1,0 +1,8 @@
+// expect: 8
+fn fallback(value: *i32,count: *i32) -> *i32 { count.* += 1
+return value }
+fn main() -> i32 { value := 7
+count := 0
+optional: ?*i32 = nothing
+pointer := optional orelse fallback(&value,&count)
+return pointer.*+count }

@@ -1,0 +1,3 @@
+// error: cannot assign
+fn main() -> i32 { value: i64 = 7i32
+return 0 }

@@ -1,0 +1,7 @@
+// expect: 7
+union Failure { Missing: void }
+fn work() -> ?i32!Failure { return ok(?i32(7)) }
+fn main() -> i32 { maybe := work() else return 1
+    if value := maybe { return value }
+    return 0
+}

@@ -1,0 +1,5 @@
+// expect: 7
+fn main() -> i32 {
+    if @os == .windows { return missing_in_dead_branch }
+    else { return 7 }
+}

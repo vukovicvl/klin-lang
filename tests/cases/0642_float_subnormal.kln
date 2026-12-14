@@ -1,0 +1,5 @@
+// expect: 7
+fn main() -> i32 { n := 1.401298464324817e-45f32
+    if n <= 0.0 or n*2.0 <= n { return 1 }
+    return 7
+}

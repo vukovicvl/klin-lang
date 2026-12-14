@@ -1,0 +1,7 @@
+// expect: 7
+fn main() -> i32 { a := f32(1.234567890123)
+    if f64(a) <= 1.2345678 or f64(a) >= 1.234568 { return 1 }
+    zero: f64
+    if zero != 0.0 { return 2 }
+    return 7
+}

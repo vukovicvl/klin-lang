@@ -1,0 +1,8 @@
+// expect: 7
+struct Point { x: i32, y: i32 }
+fn change(point: *Point) { point.x = 9 }
+fn work() -> Point { point := Point{x: 7, y: 8}
+    defer change(&point)
+    return point
+}
+fn main() -> i32 { return work().x }

@@ -1,0 +1,4 @@
+// error: optional pointer must be checked
+struct Point { value: i32 }
+fn main() -> i32 { optional: ?*Point = nothing
+return optional.value }

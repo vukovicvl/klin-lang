@@ -1,0 +1,20 @@
+union Shape {
+    Square: { side: i32 }
+    Rect: { width: i32, height: i32 }
+    Point: void
+}
+
+fn area(shape: Shape) -> i32 {
+    switch shape {
+        Square square => return square.side * square.side
+        Rect rectangle => return rectangle.width * rectangle.height
+        Point => return 0
+    }
+}
+
+fn main() -> i32 {
+    shapes := [Shape.Square{side: 3}, Shape.Rect{width: 4, height: 2}, Shape.Point{}]
+    total := 0
+    for shape in shapes[..] { total += area(shape) }
+    return total
+}

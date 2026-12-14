@@ -1,0 +1,7 @@
+// expect: 7
+fn main() -> i32 {
+value: i32 = 7
+condition: bool = value > 0
+if condition { return value }
+return 0
+}

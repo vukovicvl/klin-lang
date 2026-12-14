@@ -1,0 +1,4 @@
+// error: return type mismatch
+union Failure { Missing: void }
+fn work() -> i32!Failure { return 7 }
+fn main() -> i32 { return 0 }

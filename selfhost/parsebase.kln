@@ -1,0 +1,164 @@
+module selfhost.parsebase
+import selfhost.model
+import selfhost.memory
+import selfhost.kinds
+import selfhost.types
+import std.str
+
+// Match the C bootstrap's bound on active compiler recursion.
+pub fn enter(c: *model.Context, span: model.Span) {
+    if c.nesting >= 1024 { types.fail(c,span,"compiler nesting limit exceeded") }
+    c.nesting += 1
+}
+
+pub fn leave(c: *model.Context) { c.nesting -= 1 }
+
+pub fn at(c: *model.Context, position: i32) -> *model.Token {
+    storage := c.lex.tokens.!
+    return &storage[position]
+}
+
+pub fn peek(c: *model.Context) -> *model.Token { return at(c,c.position) }
+pub fn peek2(c: *model.Context) -> *model.Token { return at(c,c.position+1) }
+
+pub fn advance(c: *model.Context) -> *model.Token {
+    token := peek(c)
+    c.position += 1
+    return token
+}
+
+pub fn skip_newlines(c: *model.Context) {
+    while peek(c).kind == kinds.TK_NEWLINE() { _ = advance(c) }
+}
+
+pub fn expect(c: *model.Context, kind: i32, description: str) -> *model.Token {
+    token := peek(c)
+    if token.kind != kind {
+        message := str.concat(c.lex.allocator.!,"expected ",description) orelse "expected token"
+        types.fail(c,token.span,message)
+    }
+    return advance(c)
+}
+
+pub fn end_statement(c: *model.Context) {
+    kind := peek(c).kind
+    if kind == kinds.TK_NEWLINE() { _ = advance(c)
+        return }
+    if kind == kinds.TK_EOF() or kind == kinds.TK_RBRACE() { return }
+    types.fail(c,peek(c).span,"expected end of line after statement")
+}
+
+pub fn find_import(owner: ?*model.Module, name: *model.Token) -> ?*model.Import {
+    if owner == nothing or name.text == nothing or name.kind == kinds.TK_STRING() { return nothing }
+    current := owner.!.imports
+    while current != nothing {
+        item := current.!
+        if str.equal(item.alias.!,name.text.!) { return current }
+        current = item.next
+    }
+    return nothing
+}
+
+pub fn qualified(c: *model.Context, alias: *model.Token) -> ?*model.Token {
+    found := find_import(alias.owner,alias)
+    if found == nothing or peek(c).kind != kinds.TK_DOT() { return nothing }
+    _ = advance(c)
+    original := expect(c,kinds.TK_IDENT(),"module member name")
+    member := memory.token(c)
+    member.* = original.*
+    member.lookup_owner = found.!.dependency
+    return ?*model.Token(member)
+}
+
+pub fn span_join(first: model.Span, second: model.Span) -> model.Span {
+    result := first
+    if first.line == second.line { result.length = second.column+second.length-first.column }
+    return result
+}
+
+pub fn quoted(c: *model.Context, prefix: str, name: *model.Token) -> str {
+    message := str.concat(c.lex.allocator.!,prefix,name.text.!) orelse prefix
+    return str.concat(c.lex.allocator.!,message,"'") orelse message
+}
+
+pub fn find_function(c: *model.Context, name: *model.Token) -> ?*model.Function {
+    current := c.functions
+    while current != nothing {
+        function := current.!
+        if function.name.!.owner == name.lookup_owner and types.same_name(function.name.!,name) {
+            if name.owner != name.lookup_owner and not function.visible {
+                types.fail(c,name.span,quoted(c,"private function '",name))
+            }
+            return current
+        }
+        current = function.next
+    }
+    return nothing
+}
+
+pub fn is_main(c: *model.Context, function: *model.Function) -> bool {
+    return function.name.!.owner == c.entry_module and str.equal(function.name.!.text.!,"main")
+}
+
+pub fn reserve(c: *model.Context, type: i32, span: model.Span) -> i32 {
+    size := c.types[type].size
+    alignment := c.types[type].alignment
+    if size == 0 { size = 1 }
+    if size > 2147483615-c.frame_used { types.fail(c,span,"stack frame too large") }
+    c.frame_used = (c.frame_used+size+alignment-1) & -alignment
+    if c.frame_used > c.peak_bytes { c.peak_bytes = c.frame_used }
+    return c.frame_used
+}
+
+pub fn find_symbol(c: *model.Context, name: *model.Token) -> i32 {
+    for index in 0..c.symbol_count {
+        if text := c.symbols[index].name {
+            if str.equal(text,name.text.!) { return index }
+        }
+    }
+    return -1
+}
+
+pub fn declare(c: *model.Context, name: *model.Token, type: i32) -> i32 {
+    if str.equal(name.text.!,"_") { types.fail(c,name.span,"discard name cannot be declared") }
+    if types.named(c,name) >= 0 { types.fail(c,name.span,"reserved type name") }
+    if find_import(name.owner,name) != nothing { types.fail(c,name.span,"reserved module alias") }
+    if find_symbol(c,name) >= 0 { types.fail(c,name.span,quoted(c,"redeclaration of '",name)) }
+    if c.symbol_count >= 1024 { types.fail(c,name.span,"too many variables") }
+    slot := c.symbol_count
+    c.symbol_count += 1
+    symbol := &c.symbols[slot]
+    symbol.name = name.text
+    symbol.span = name.span
+    symbol.slot = slot
+    symbol.type = type
+    symbol.offset = reserve(c,type,name.span)
+    return slot
+}
+
+pub fn anonymous(c: *model.Context, type: i32, span: model.Span) -> i32 {
+    if c.symbol_count >= 1024 { types.fail(c,span,"too many variables") }
+    slot := c.symbol_count
+    c.symbol_count += 1
+    symbol := &c.symbols[slot]
+    symbol.name = nothing
+    symbol.type = type
+    symbol.slot = slot
+    symbol.offset = reserve(c,type,span)
+    return slot
+}
+
+pub fn node(c: *model.Context, kind: i32, span: model.Span) -> *model.Node {
+    result := memory.node(c)
+    result.kind = kind
+    result.type = kinds.TY_I32()
+    result.span = span
+    return result
+}
+
+pub fn variable(c: *model.Context, slot: i32, span: model.Span) -> *model.Node {
+    result := node(c,kinds.ND_VAR(),span)
+    result.slot = c.symbols[slot].offset
+    result.type = c.symbols[slot].type
+    return result
+}

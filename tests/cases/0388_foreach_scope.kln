@@ -1,0 +1,5 @@
+// error: undeclared variable 'value'
+fn main() -> i32 { values := [1]
+    for value in values[..] { }
+    return value
+}

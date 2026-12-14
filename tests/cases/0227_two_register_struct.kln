@@ -1,0 +1,4 @@
+// expect: 14
+struct Triple { x: i32,y: i32,z: i32 }
+fn sum(value: Triple) -> i32 { return value.x+2*value.y+3*value.z }
+fn main() -> i32 { return sum(Triple{x:1,y:2,z:3}) }

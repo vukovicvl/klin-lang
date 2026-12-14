@@ -1,0 +1,15 @@
+// expect: 28
+union Failure { Missing: void }
+fn append(count: *i32, value: i32) { count.* = count.* * 10 + value }
+fn fail() -> i32!Failure { return i32!Failure(Failure.Missing{}) }
+fn work(count: *i32) -> i32 {
+    defer append(count, 1)
+    value := fail() else |error| { defer append(count, 2)
+        return 7
+    }
+    return value
+}
+fn main() -> i32 { count := 0
+    value := work(&count)
+    return value + count
+}

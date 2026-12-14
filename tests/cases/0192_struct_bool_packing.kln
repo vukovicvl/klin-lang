@@ -1,0 +1,6 @@
+// expect: 9
+struct Flags { first: bool, second: bool, value: i32, last: bool }
+fn main() -> i32 { flags := Flags{ first: true, second: false, value: 9, last: true }
+flags.second = true
+if flags.first and flags.second and flags.last { return flags.value }
+return 0 }

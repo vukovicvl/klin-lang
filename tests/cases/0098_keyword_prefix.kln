@@ -1,0 +1,4 @@
+// expect: 7
+true_value := 3
+android := 4
+true_value + android

@@ -1,0 +1,10 @@
+// expect: 8
+fn replace(view: *[]i32, other: []i32) -> i32 { view.* = other
+    return 0
+}
+fn main() -> i32 { first := [6, 7]
+    second := [9]
+    view := first[..]
+    captured := view[replace(&view, second[..])..]
+    return captured[0] + i32(captured.len)
+}

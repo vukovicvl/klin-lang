@@ -1,0 +1,8 @@
+// error: unhandled cases: Added
+union Choice { First: void, Second: void, Added: { value: i32 } }
+fn main() -> i32 { value := Choice.First{}
+    switch value {
+        First => return 1
+        Second => return 2
+    }
+}

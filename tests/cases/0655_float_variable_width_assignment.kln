@@ -1,0 +1,5 @@
+// error: cannot assign
+fn main() -> i32 { a := 1.0f64
+    b: f32 = a
+    return i32(b)
+}

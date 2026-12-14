@@ -1,0 +1,16 @@
+fn maximum(values: []i32) -> ?i32 {
+    if values.len == 0 { return nothing }
+    best := values[0]
+    for value in values {
+        if value > best { best = value }
+    }
+    return ?i32(best)
+}
+
+fn main() -> i32 {
+    empty: [0]i32 = []
+    if unexpected := maximum(empty[..]) { return 1 }
+    values := [3, 9, 4]
+    if best := maximum(values[..]) { return best }
+    return 2
+}

@@ -1,0 +1,4 @@
+// error: expected digits in numeric literal
+fn main() -> i32 { n := 1.0e+
+    return i32(n)
+}

@@ -1,0 +1,6 @@
+// error: equality requires scalar operands
+fn main() -> i32 { values := [1, 2]
+    view := values[..]
+    if view == view { return 1 }
+    return 0
+}

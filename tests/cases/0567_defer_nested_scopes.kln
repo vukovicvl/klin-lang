@@ -1,0 +1,13 @@
+// expect: 7
+fn append(count: *i32, value: i32) { count.* = count.* * 10 + value }
+fn work(count: *i32) {
+    defer append(count, 1)
+    if true { defer append(count, 2)
+        append(count, 3)
+    }
+}
+fn main() -> i32 { count := 0
+    work(&count)
+    if count == 321 { return 7 }
+    return 1
+}

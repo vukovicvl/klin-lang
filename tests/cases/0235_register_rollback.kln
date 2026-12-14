@@ -1,0 +1,6 @@
+// expect: 189
+struct Triple { x: i32,y: i32,z: i32 }
+fn probe(a: i32,b: i32,c: i32,d: i32,e: i32,t: Triple,z: i32) -> i32 {
+return a+2*b+3*c+4*d+5*e+t.x+2*t.y+3*t.z+10*z
+}
+fn main() -> i32 { return probe(1,2,3,4,5,Triple{x:6,y:7,z:8},9) }

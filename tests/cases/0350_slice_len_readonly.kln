@@ -1,0 +1,6 @@
+// error: assignment requires an addressable value
+fn main() -> i32 { values := [1, 2]
+    view := values[..]
+    view.len = 8
+    return 0
+}

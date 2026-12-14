@@ -1,0 +1,90 @@
+module selfhost.abi
+import selfhost.model
+import selfhost.kinds
+import selfhost.types
+
+pub fn memory_return(c: *model.Context, type: i32) -> bool {
+    return types.aggregate(c,type) and c.types[type].size > 16
+}
+
+fn classify(c: *model.Context, type: i32, offset: i32, layout: *model.AbiLayout) {
+    info := &c.types[type]
+    if info.size == 0 { return }
+    if info.kind == kinds.TYPE_STRUCT() {
+        current := info.fields
+        while current != nothing {
+            field := current.!
+            classify(c,field.type,offset+field.offset,layout)
+            current = field.next
+        }
+    } else if info.kind == kinds.TYPE_ARRAY() {
+        for index in 0..info.length { classify(c,info.element,offset+index*c.types[info.element].size,layout) }
+    } else if info.kind == kinds.TYPE_UNION() {
+        classify(c,info.tag_type,offset,layout)
+        current := info.variants
+        while current != nothing {
+            variant := current.!
+            classify(c,variant.type,offset+info.payload_offset,layout)
+            current = variant.next
+        }
+    } else {
+        classification := kinds.ABI_INTEGER()
+        if types.floating(c,type) { classification = kinds.ABI_SSE() }
+        for byte in offset..offset+info.size {
+            if layout.classes[byte/8] < classification { layout.classes[byte/8] = classification }
+        }
+    }
+}
+
+pub fn layout(c: *model.Context, type: i32) -> model.AbiLayout {
+    result := model.AbiLayout{}
+    if c.types[type].size <= 16 {
+        result.chunks = (c.types[type].size+7)/8
+        classify(c,type,0,&result)
+    }
+    return result
+}
+
+fn assign_registers(c: *model.Context, parameter: *model.Parameter, integers: *i32, vectors: *i32) -> bool {
+    if c.types[parameter.type].size > 16 { return false }
+    value := layout(c,parameter.type)
+    integer_count := 0
+    vector_count := 0
+    for index in 0..value.chunks {
+        if value.classes[index] == kinds.ABI_INTEGER() { integer_count += 1 }
+        if value.classes[index] == kinds.ABI_SSE() { vector_count += 1 }
+    }
+    if integers.*+integer_count > 6 or vectors.*+vector_count > 8 { return false }
+    for index in 0..value.chunks {
+        parameter.registers[index] = -1
+        if value.classes[index] == kinds.ABI_INTEGER() {
+            parameter.registers[index] = integers.*
+            integers.* += 1
+        }
+        if value.classes[index] == kinds.ABI_SSE() {
+            parameter.registers[index] = 6+vectors.*
+            vectors.* += 1
+        }
+    }
+    return true
+}
+
+pub fn assign_parameters(c: *model.Context, function: *model.Function) {
+    integers := 0
+    if memory_return(c,function.result) { integers = 1 }
+    vectors := 0
+    stack := 0
+    current := function.parameters
+    while current != nothing {
+        parameter := current.!
+        size := c.types[parameter.type].size
+        if not assign_registers(c,parameter,&integers,&vectors) {
+            parameter.register_index = -1
+            parameter.stack_offset = stack
+            if size > 2147483615-stack { types.fail(c,parameter.name.!.span,"argument area too large") }
+            stack += (size+7) & ~7
+        } else { parameter.register_index = 0 }
+        current = parameter.next
+    }
+    function.stack_bytes = stack
+}

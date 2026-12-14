@@ -1,0 +1,15 @@
+extern "c" fn write(fd: i32, buffer: *void, count: u64) -> i64
+
+fn write_text(text: str) -> bool {
+    while text.len > 0 {
+        count := write(1, *void(text.ptr), text.len)
+        if count <= 0 { return false }
+        text = text[count..]
+    }
+    return true
+}
+
+fn main() -> i32 {
+    if write_text("Pozdrav iz Klina.\n") { return 0 }
+    return 1
+}

@@ -1,0 +1,6 @@
+// expect: 2
+fn main() -> i32 { flags := [true, false, true]
+    count := 0
+    for flag in flags[..] { if flag { count += 1 } }
+    return count
+}

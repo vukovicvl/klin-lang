@@ -1,0 +1,3 @@
+// error: duplicate field
+struct Point { x: i32, x: bool }
+fn main() -> i32 { return 0 }

@@ -1,0 +1,8 @@
+// error: undeclared variable 'item'
+union Choice { Item: { value: i32 }, Empty: void }
+fn main() -> i32 { value := Choice.Item{value: 7}
+    switch value {
+        Item item => return item.value
+        Empty => return item.value
+    }
+}

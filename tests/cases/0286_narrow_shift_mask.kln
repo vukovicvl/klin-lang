@@ -1,0 +1,3 @@
+// expect: 1
+fn main() -> i32 { if 1u8 << 8 == 1u8 and -8i8 >> 1 == -4i8 and 255u8 >> 1 == 127u8 { return 1 }
+return 0 }

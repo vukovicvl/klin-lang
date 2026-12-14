@@ -1,0 +1,3 @@
+// same nums, no parens
+// expect: 10
+2*3+4

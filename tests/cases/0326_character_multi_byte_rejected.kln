@@ -1,0 +1,3 @@
+// error: character literal must contain one byte
+fn main() -> i32 { value := 'ab'
+return 0 }

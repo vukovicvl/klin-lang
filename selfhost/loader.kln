@@ -1,0 +1,308 @@
+module selfhost.loader
+import selfhost.model
+import selfhost.memory
+import selfhost.kinds
+import selfhost.lexbase
+import selfhost.lexer
+import selfhost.parsebase
+import selfhost.parser
+import selfhost.config
+import selfhost.types
+import selfhost.files
+import selfhost.diagnostic
+import std.arena
+import std.str
+
+pub fn add_root(c: *model.Context, path: str) {
+    tail := &c.search_roots
+    while tail.* != nothing {
+        if str.equal(tail.*.!.path.!,path) { return }
+        tail = &tail.*.!.next
+    }
+    root := memory.search_root(c)
+    root.path = ?str(path)
+    tail.* = ?*model.SearchRoot(root)
+}
+
+fn module_path(c: *model.Context, name: str) -> str {
+    allocation := arena.bytes(c.lex.allocator.!,name.len+4)
+    if allocation == nothing { diagnostic.fatal("out of memory") }
+    path := allocation.!
+    for index in 0u64..name.len {
+        byte := name[index]
+        if byte == 46 { byte = 47 }
+        path[index] = byte
+    }
+    extension := ".kln"
+    for index in 0u64..4u64 { path[name.len+index] = extension[index] }
+    return path
+}
+
+fn entry_root(c: *model.Context, unit: *model.Module) -> str {
+    path := unit.path.!
+    suffix := module_path(c,unit.name.!)
+    length := path.len
+    tail := suffix.len
+    if length >= tail and str.equal(path[length-tail..],suffix) and (length == tail or path[length-tail-1] == 47) {
+        length -= tail
+        while length > 1 and path[length-1] == 47 { length -= 1 }
+        if length == 0 { return "." }
+        return path[..length]
+    }
+    cursor := path.len
+    while cursor != 0 {
+        cursor -= 1
+        if path[cursor] == 47 {
+            if cursor == 0 { return path[..1] }
+            return path[..cursor]
+        }
+    }
+    return "."
+}
+
+fn module_word(token: *model.Token) -> bool {
+    if token.text == nothing or token.kind == kinds.TK_STRING() { return false }
+    return lexbase.ident_start(token.text.![0])
+}
+
+fn module_name(c: *model.Context, cursor: *i32) -> str {
+    start := cursor.*
+    bytes := 1u64
+    while true {
+        word := parsebase.at(c,cursor.*)
+        if not module_word(word) { types.fail(c,word.span,"expected module path component") }
+        bytes += u64(word.span.length)
+        cursor.* += 1
+        if parsebase.at(c,cursor.*).kind != kinds.TK_DOT() { break }
+        bytes += 1
+        cursor.* += 1
+    }
+    allocation := arena.bytes(c.lex.allocator.!,bytes)
+    if allocation == nothing { diagnostic.fatal("out of memory") }
+    name := allocation.!
+    length := 0u64
+    for index in start..cursor.* {
+        token := parsebase.at(c,index)
+        if token.kind == kinds.TK_DOT() { name[length] = 46
+            length += 1 }
+        else { for byte in token.text.! { name[length] = byte
+            length += 1 } }
+    }
+    return name[..length]
+}
+
+fn end_directive(c: *model.Context, start: i32, cursor: i32) {
+    if parsebase.at(c,cursor).kind != kinds.TK_NEWLINE() { types.fail(c,parsebase.at(c,cursor).span,"expected end of line after module path") }
+    for index in start..cursor+1 { parsebase.at(c,index).kind = kinds.TK_NEWLINE() }
+}
+
+fn validate_braces(c: *model.Context, unit: *model.Module) {
+    depth := 0
+    for index in unit.token_start..unit.token_end {
+        kind := parsebase.at(c,index).kind
+        if kind == kinds.TK_LBRACE() { depth += 1 }
+        else if kind == kinds.TK_RBRACE() {
+            if depth == 0 { types.fail(c,parsebase.at(c,index).span,"unexpected '}'") }
+            depth -= 1
+        }
+    }
+    if depth != 0 { types.fail(c,parsebase.at(c,unit.token_end).span,"expected '}'") }
+}
+
+fn header(c: *model.Context, unit: *model.Module) {
+    cursor := unit.token_start
+    while cursor < unit.token_end and parsebase.at(c,cursor).kind == kinds.TK_NEWLINE() { cursor += 1 }
+    if parsebase.at(c,cursor).kind != kinds.TK_MODULE() {
+        if ?*model.Module(unit) != c.entry_module { types.fail(c,parsebase.at(c,cursor).span,"imported file requires a module declaration") }
+        unit.name = ?str("@entry")
+        return
+    }
+    start := cursor
+    cursor += 1
+    name := module_name(c,&cursor)
+    if unit.name != nothing and not str.equal(unit.name.!,name) {
+        types.fail(c,parsebase.at(c,start).span,files.quoted(c,"module declaration does not match import '",unit.name.!))
+    }
+    unit.name = ?str(name)
+    end_directive(c,start,cursor)
+}
+
+fn import_directive(c: *model.Context, unit: *model.Module, start: i32) -> i32 {
+    cursor := start+1
+    name := module_name(c,&cursor)
+    last := 0u64
+    for index in 0u64..name.len { if name[index] == 46 { last = index+1 } }
+    alias := name[last..]
+    probe := model.Token{}
+    probe.text = ?str(alias)
+    probe.span = parsebase.at(c,start).span
+    probe.span.length = i32(alias.len)
+    if parsebase.find_import(?*model.Module(unit),&probe) != nothing {
+        types.fail(c,probe.span,files.quoted(c,"duplicate import name '",alias))
+    }
+    item := memory.import_record(c)
+    item.name = ?str(name)
+    item.alias = ?str(alias)
+    item.span = parsebase.at(c,start).span
+    tail := &unit.imports
+    while tail.* != nothing { tail = &tail.*.!.next }
+    tail.* = ?*model.Import(item)
+    end_directive(c,start,cursor)
+    return cursor
+}
+
+fn erase(c: *model.Context, first: i32, end: i32) {
+    for index in first..end { parsebase.at(c,index).kind = kinds.TK_NEWLINE() }
+}
+
+fn filter_if(c: *model.Context) {
+    start := c.position
+    _ = parsebase.advance(c)
+    condition := parser.expression(c,0)
+    truth := 0u64
+    uses_config := false
+    if condition.type != kinds.TY_BOOL() or not config.evaluate(c,condition,&truth,&uses_config) {
+        types.fail(c,condition.span,"module configuration condition must be constant")
+    }
+    open := c.position
+    config.skip_block(c)
+    close := c.position-1
+    end := c.position
+    parsebase.skip_newlines(c)
+    otherwise := -1
+    if parsebase.peek(c).kind == kinds.TK_ELSE() { otherwise = c.position }
+    if truth != 0 {
+        erase(c,start,open+1)
+        parsebase.at(c,close).kind = kinds.TK_NEWLINE()
+        if otherwise >= 0 {
+            _ = parsebase.advance(c)
+            if parsebase.peek(c).kind == kinds.TK_IF() { config.skip_if(c) }
+            else { config.skip_block(c) }
+            erase(c,otherwise,c.position)
+        }
+    } else {
+        erase(c,start,end)
+        if otherwise < 0 { return }
+        _ = parsebase.advance(c)
+        parsebase.at(c,otherwise).kind = kinds.TK_NEWLINE()
+        if parsebase.peek(c).kind == kinds.TK_IF() {
+            parsebase.enter(c,parsebase.peek(c).span)
+            filter_if(c)
+            parsebase.leave(c)
+        } else {
+            open = c.position
+            config.skip_block(c)
+            parsebase.at(c,open).kind = kinds.TK_NEWLINE()
+            parsebase.at(c,c.position-1).kind = kinds.TK_NEWLINE()
+        }
+    }
+}
+
+fn configuration_header(c: *model.Context, cursor: i32, limit: i32) -> bool {
+    index := cursor+1
+    while index < limit and parsebase.at(c,index).kind != kinds.TK_LBRACE() {
+        if parsebase.at(c,index).kind == kinds.TK_CONFIG() { return true }
+        index += 1
+    }
+    return false
+}
+
+fn filter_config(c: *model.Context, unit: *model.Module) {
+    declarations := ?*model.Module(unit) != c.entry_module or not str.equal(unit.name.!,"@entry")
+    for index in unit.token_start..unit.token_end {
+        kind := parsebase.at(c,index).kind
+        if kind == kinds.TK_FN() or kind == kinds.TK_STRUCT() or kind == kinds.TK_UNION() { declarations = true }
+    }
+    if not declarations { return }
+    depth := 0
+    saved := c.position
+    for index in unit.token_start..unit.token_end {
+        kind := parsebase.at(c,index).kind
+        if depth == 0 and kind == kinds.TK_IF() and configuration_header(c,index,unit.token_end) {
+            c.position = index
+            filter_if(c)
+        } else if kind == kinds.TK_LBRACE() { depth += 1 }
+        else if kind == kinds.TK_RBRACE() and depth != 0 { depth -= 1 }
+    }
+    c.position = saved
+}
+
+fn scan_imports(c: *model.Context, unit: *model.Module) {
+    depth := 0
+    index := unit.token_start
+    while index < unit.token_end {
+        kind := parsebase.at(c,index).kind
+        if depth == 0 and kind == kinds.TK_IMPORT() { index = import_directive(c,unit,index) }
+        else if kind == kinds.TK_LBRACE() { depth += 1 }
+        else if kind == kinds.TK_RBRACE() and depth != 0 { depth -= 1 }
+        index += 1
+    }
+}
+
+fn find_path(c: *model.Context, item: *model.Import) -> str {
+    relative := module_path(c,item.name.!)
+    current := c.search_roots
+    while current != nothing {
+        root := current.!
+        path := files.concat(c,files.concat(c,root.path.!,"/"),relative)
+        if files.exists(c,path) { return path }
+        current = root.next
+    }
+    types.fail(c,item.span,files.quoted(c,"cannot find module '",item.name.!))
+    return ""
+}
+
+fn load_import(c: *model.Context, item: *model.Import) {
+    current := c.modules
+    while current != nothing {
+        unit := current.!
+        if unit.name != nothing and str.equal(unit.name.!,item.name.!) {
+            if unit.state == 1 { types.fail(c,item.span,files.quoted(c,"import cycle involving '",item.name.!)) }
+            item.dependency = current
+            return
+        }
+        current = unit.next
+    }
+    unit := memory.module_record(c)
+    unit.name = item.name
+    unit.path = ?str(find_path(c,item))
+    unit.next = c.modules
+    c.modules = ?*model.Module(unit)
+    item.dependency = ?*model.Module(unit)
+    parsebase.enter(c,item.span)
+    load_unit(c,unit)
+    parsebase.leave(c)
+}
+
+fn load_unit(c: *model.Context, unit: *model.Module) {
+    unit.state = 1
+    unit.source = ?str(files.read(c,unit.path.!))
+    c.lex.owner = ?*model.Module(unit)
+    unit.token_start = c.lex.count
+    lexer.lex(&c.lex,unit.source.!,unit.path.!)
+    unit.token_end = c.lex.count-1
+    parsebase.at(c,unit.token_end).kind = kinds.TK_NEWLINE()
+    validate_braces(c,unit)
+    header(c,unit)
+    parsebase.at(c,unit.token_end).kind = kinds.TK_EOF()
+    filter_config(c,unit)
+    parsebase.at(c,unit.token_end).kind = kinds.TK_NEWLINE()
+    scan_imports(c,unit)
+    if ?*model.Module(unit) == c.entry_module { add_root(c,entry_root(c,unit)) }
+    current := unit.imports
+    while current != nothing { load_import(c,current.!)
+        current = current.!.next }
+    unit.state = 2
+}
+
+pub fn project(c: *model.Context, path: str) {
+    unit := memory.module_record(c)
+    unit.path = ?str(path)
+    c.entry_module = ?*model.Module(unit)
+    c.modules = c.entry_module
+    load_unit(c,unit)
+    c.lex.source = unit.source
+    c.lex.path = unit.path
+    c.lex.owner = c.entry_module
+    lexbase.push(&c.lex,kinds.TK_EOF(),parsebase.at(c,unit.token_end).span,nothing,0)
+}

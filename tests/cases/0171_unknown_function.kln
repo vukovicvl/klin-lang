@@ -1,0 +1,2 @@
+// error: unknown function
+fn main() -> i32 { return missing() }

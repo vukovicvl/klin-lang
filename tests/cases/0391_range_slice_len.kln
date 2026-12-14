@@ -1,0 +1,6 @@
+// expect: 6
+fn main() -> i32 { text := "Klin"
+    total := 0u64
+    for index in 0..text.len { total += index }
+    return i32(total)
+}

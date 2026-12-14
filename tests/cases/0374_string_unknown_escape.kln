@@ -1,0 +1,4 @@
+// error: unsupported character escape
+fn main() -> i32 { text := "bad\q"
+    return 0
+}

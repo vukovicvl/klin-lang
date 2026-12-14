@@ -1,0 +1,5 @@
+// expect: 9
+fn main() -> i32 { total := 0u64
+    for index in 4294967296u64..4294967299u64 { total += index }
+    return i32(total) + 6
+}

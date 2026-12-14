@@ -1,0 +1,2 @@
+// error: main must have no parameters and return i32
+fn main(value: i32) -> i32 { return value }

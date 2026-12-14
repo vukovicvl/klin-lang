@@ -1,0 +1,5 @@
+// expect: 7
+fn main() -> i32 { a := 1_000.0_0e-2
+    b := 3e+0f64
+    return i32(a-b)
+}

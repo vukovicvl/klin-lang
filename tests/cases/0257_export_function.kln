@@ -1,0 +1,3 @@
+// expect: 7
+export fn double(value: i32) -> i32 { return 2*value }
+fn main() -> i32 { return double(3)+1 }

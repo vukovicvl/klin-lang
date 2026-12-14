@@ -1,0 +1,5 @@
+// error: integer literal too large
+fn main() -> i32 {
+    buffer: [256u8]u8
+    return buffer.len
+}

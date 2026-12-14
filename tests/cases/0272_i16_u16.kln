@@ -1,0 +1,5 @@
+// expect: 1
+fn main() -> i32 { first: i16 = -32768
+second: u16 = 65535
+if first / -1i16 == first and second+1u16 == 0u16 { return 1 }
+return 0 }

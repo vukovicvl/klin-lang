@@ -1,0 +1,4 @@
+// expect: 7
+struct Point { x: i32, y: i32 }
+fn sum(point: Point) -> i32 { return point.x + point.y }
+fn main() -> i32 { return sum(Point{x:3,y:4}) }

@@ -1,0 +1,4 @@
+// error: expected function, struct, or union declaration
+fn helper() { }
+module misplaced
+fn main() -> i32 { return 0 }

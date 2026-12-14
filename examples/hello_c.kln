@@ -1,0 +1,10 @@
+extern "c" fn puts(text: *u8) -> i32
+extern "c" fn strlen(text: *u8) -> u64
+
+fn main() -> i32 {
+    // C requires a terminator; Klin str will remain a separate length-based type.
+    text: [5]u8 = ['K', 'l', 'i', 'n', '\0']
+    if strlen(text.ptr) != 4u64 { return 1 }
+    if puts(text.ptr) < 0 { return 2 }
+    return 0
+}

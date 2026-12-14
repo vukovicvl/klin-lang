@@ -1,0 +1,4 @@
+// error: integer literal too large
+fn main() -> i32 { value := 0x10000000000000000u64
+    return 0
+}

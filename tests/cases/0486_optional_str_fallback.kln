@@ -1,0 +1,5 @@
+// expect: 4
+fn main() -> i32 { maybe: ?str = nothing
+    text := maybe orelse "Klin"
+    return i32(text.len)
+}

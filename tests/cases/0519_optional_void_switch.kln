@@ -1,0 +1,8 @@
+// expect: 7
+fn work() { }
+fn main() -> i32 { maybe := ?void(work())
+    switch maybe {
+        has => return 7
+        nothing => return 0
+    }
+}

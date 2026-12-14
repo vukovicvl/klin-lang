@@ -1,0 +1,2 @@
+// expect: 1
+(false and (1 / 0 == 0)) or (true and (true or (1 % 0 == 0)))

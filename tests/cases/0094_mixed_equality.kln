@@ -1,0 +1,2 @@
+// error: same type
+true == 1

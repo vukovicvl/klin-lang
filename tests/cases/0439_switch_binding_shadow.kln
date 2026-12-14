@@ -1,0 +1,8 @@
+// error: redeclaration of 'item'
+union Choice { Item: { value: i32 } }
+fn main() -> i32 { value := Choice.Item{value: 7}
+    item := 3
+    switch value {
+        Item item => return item.value
+    }
+}

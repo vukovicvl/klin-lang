@@ -1,0 +1,10 @@
+// expect: 11
+struct Point { x: i32, y: i32 }
+union Value { Position: { point: Point }, Empty: void }
+struct Envelope { value: Value, number: i32 }
+fn main() -> i32 { envelope := Envelope{value: Value.Position{point: Point{x: 3, y: 4}}, number: 4}
+    switch envelope.value {
+        Position position => return position.point.x + position.point.y + envelope.number
+        Empty => return 0
+    }
+}

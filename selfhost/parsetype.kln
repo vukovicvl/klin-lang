@@ -1,0 +1,97 @@
+module selfhost.parsetype
+import selfhost.model
+import selfhost.parsebase
+import selfhost.types
+import selfhost.kinds
+
+pub fn atom(c: *model.Context) -> i32 {
+    token := parsebase.peek(c)
+    parsebase.enter(c,token.span)
+    defer parsebase.leave(c)
+    if parsebase.find_import(token.owner,token) != nothing and parsebase.peek2(c).kind == kinds.TK_DOT() {
+        _ = parsebase.advance(c)
+        member := parsebase.qualified(c,token).!
+        type := types.named(c,member)
+        if type < 0 { types.fail(c,member.span,"unknown module type") }
+        return type
+    }
+    if token.kind == kinds.TK_LPAREN() {
+        _ = parsebase.advance(c)
+        type := parse(c)
+        _ = parsebase.expect(c,kinds.TK_RPAREN(),"')'")
+        return type
+    }
+    if token.kind == kinds.TK_QUESTION() { _ = parsebase.advance(c)
+        return types.optional_type(c,atom(c),token.span) }
+    if token.kind == kinds.TK_STAR() { _ = parsebase.advance(c)
+        return types.pointer(c,atom(c),token.span) }
+    if token.kind == kinds.TK_LBRACKET() {
+        _ = parsebase.advance(c)
+        if parsebase.peek(c).kind == kinds.TK_RBRACKET() { _ = parsebase.advance(c)
+            return types.slice(c,atom(c),token.span) }
+        length := parsebase.expect(c,kinds.TK_NUM(),"array length")
+        if length.number > 2147483615u64 { types.fail(c,length.span,"array length too large") }
+        if length.number > types.integer_limit(c,length.literal_type,false) {
+            types.fail(c,length.span,"integer literal too large")
+        }
+        _ = parsebase.expect(c,kinds.TK_RBRACKET(),"']'")
+        return types.array(c,atom(c),i32(length.number),token.span)
+    }
+    named := -1
+    if token.kind == kinds.TK_IDENT() { named = types.named(c,token) }
+    if named >= 0 { _ = parsebase.advance(c)
+        return named }
+    builtin := types.builtin(c,token)
+    if builtin >= 0 { _ = parsebase.advance(c)
+        return builtin }
+    types.fail(c,token.span,"expected a supported type")
+    return kinds.TY_VOID()
+}
+
+pub fn suffix(c: *model.Context, initial: i32) -> i32 {
+    type := initial
+    while parsebase.peek(c).kind == kinds.TK_BANG() {
+        token := parsebase.advance(c)
+        type = types.result(c,type,atom(c),token.span)
+    }
+    return type
+}
+
+pub fn parse(c: *model.Context) -> i32 { return suffix(c,atom(c)) }
+
+pub fn scan_atom(c: *model.Context, position: i32) -> i32 {
+    if position >= c.lex.count { return -1 }
+    cursor := position
+    token := parsebase.at(c,cursor)
+    parsebase.enter(c,token.span)
+    defer parsebase.leave(c)
+    cursor += 1
+    found := parsebase.find_import(token.owner,token)
+    if found != nothing and cursor+1 < c.lex.count and parsebase.at(c,cursor).kind == kinds.TK_DOT() {
+        member := parsebase.at(c,cursor+1).*
+        member.lookup_owner = found.!.dependency
+        if member.kind == kinds.TK_IDENT() and types.named(c,&member) >= 0 { return cursor+2 }
+        return -1
+    }
+    if token.kind == kinds.TK_STAR() or token.kind == kinds.TK_QUESTION() { return scan_atom(c,cursor) }
+    if token.kind == kinds.TK_LBRACKET() {
+        if cursor < c.lex.count and parsebase.at(c,cursor).kind == kinds.TK_NUM() { cursor += 1 }
+        if cursor >= c.lex.count or parsebase.at(c,cursor).kind != kinds.TK_RBRACKET() { return -1 }
+        return scan_atom(c,cursor+1)
+    }
+    if token.kind == kinds.TK_LPAREN() {
+        cursor = scan(c,cursor)
+        if cursor >= 0 and cursor < c.lex.count and parsebase.at(c,cursor).kind == kinds.TK_RPAREN() { return cursor+1 }
+        return -1
+    }
+    if types.builtin(c,token) >= 0 or (token.kind == kinds.TK_IDENT() and types.named(c,token) >= 0) { return cursor }
+    return -1
+}
+
+pub fn scan(c: *model.Context, position: i32) -> i32 {
+    cursor := scan_atom(c,position)
+    while cursor >= 0 and cursor < c.lex.count and parsebase.at(c,cursor).kind == kinds.TK_BANG() {
+        cursor = scan_atom(c,cursor+1)
+    }
+    return cursor
+}

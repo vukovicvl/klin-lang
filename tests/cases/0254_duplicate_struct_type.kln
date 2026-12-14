@@ -1,0 +1,4 @@
+// error: duplicate type
+struct Point { value: i32 }
+struct Point { other: bool }
+fn main() -> i32 { return 0 }

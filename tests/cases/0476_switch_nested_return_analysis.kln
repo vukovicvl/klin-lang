@@ -1,0 +1,15 @@
+// expect: 6
+union First { One: void, Two: void }
+union Second { Three: void, Four: void }
+fn main() -> i32 { first := First.One{}
+    second := Second.Four{}
+    switch first {
+        One => {
+            switch second {
+                Three => return 3
+                Four => return 6
+            }
+        }
+        Two => return 2
+    }
+}

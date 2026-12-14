@@ -1,0 +1,6 @@
+// expect: 9
+struct Point { x: i32, y: i32 }
+fn replace(point: *Point) { point.* = Point{x: 4,y: 5} }
+fn main() -> i32 { point := Point{}
+replace(&point)
+return point.x + point.y }

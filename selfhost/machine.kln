@@ -1,0 +1,202 @@
+module selfhost.machine
+import selfhost.model
+import selfhost.kinds
+import selfhost.types
+import selfhost.writer
+
+pub fn wide_register(index: i32) -> str {
+    names: [6]str = ["rdi","rsi","rdx","rcx","r8","r9"]
+    return names[index]
+}
+
+pub fn argument_register(index: i32) -> str {
+    names: [6]str = ["edi","esi","edx","ecx","r8d","r9d"]
+    return names[index]
+}
+
+pub fn byte_register(index: i32) -> str {
+    names: [6]str = ["dil","sil","dl","cl","r8b","r9b"]
+    return names[index]
+}
+
+pub fn word_register(index: i32) -> str {
+    names: [6]str = ["di","si","dx","cx","r8w","r9w"]
+    return names[index]
+}
+
+pub fn label(c: *model.Context) -> i32 {
+    result := c.next_label
+    c.next_label += 1
+    return result
+}
+
+pub fn normalize(c: *model.Context, out: *writer.Buffer, type: i32) {
+    if type == kinds.TY_BOOL() { writer.append(c,out,"    movzbl %al, %eax\n") }
+    if not types.integer(c,type) or c.types[type].size == 8 { return }
+    size := c.types[type].size
+    if c.types[type].signed_integer {
+        instruction := "movslq"
+        register := "eax"
+        if size == 1 { instruction = "movsbq"
+            register = "al" }
+        if size == 2 { instruction = "movswq"
+            register = "ax" }
+        writer.two_texts(c,out,"    {} %{}, %rax\n",instruction,register)
+    } else {
+        instruction := "mov"
+        register := "eax"
+        if size == 1 { instruction = "movzbl"
+            register = "al" }
+        if size == 2 { instruction = "movzwl"
+            register = "ax" }
+        writer.two_texts(c,out,"    {} %{}, %eax\n",instruction,register)
+    }
+}
+
+pub fn division(c: *model.Context, out: *writer.Buffer, type: i32, remainder: bool) {
+    branch := label(c)
+    if not c.types[type].signed_integer { writer.append(c,out,"    xor %edx, %edx\n    div %rcx\n") }
+    else {
+        if c.types[type].size == 8 {
+            writer.integer(c,out,"    cmp $-1, %rcx\n    jne .Ldivide{}\n",branch)
+            writer.append(c,out,"    movabs $9223372036854775808, %r11\n    cmp %r11, %rax\n")
+            writer.integer(c,out,"    jne .Ldivide{}\n",branch)
+            if remainder { writer.append(c,out,"    xor %eax, %eax\n") }
+            writer.two_integers(c,out,"    jmp .Ldivision_done{}\n.Ldivide{}:\n",branch,branch)
+        }
+        writer.append(c,out,"    cqto\n    idiv %rcx\n")
+    }
+    if remainder { writer.append(c,out,"    mov %rdx, %rax\n") }
+    if c.types[type].signed_integer and c.types[type].size == 8 {
+        writer.integer(c,out,".Ldivision_done{}:\n",branch)
+    }
+}
+
+pub fn push(c: *model.Context, out: *writer.Buffer) {
+    writer.append(c,out,"    push %rax\n")
+    c.expression_depth += 1
+}
+
+pub fn assert_condition(c: *model.Context, out: *writer.Buffer, condition: str) {
+    branch := label(c)
+    writer.text_two_integers(c,out,"    j{} .Lbounds{}\n    ud2\n.Lbounds{}:\n",condition,branch,branch)
+}
+
+pub fn guard(c: *model.Context, out: *writer.Buffer, condition: str) {
+    if not c.release_mode { assert_condition(c,out,condition) }
+}
+
+pub fn load(c: *model.Context, out: *writer.Buffer, type: i32) {
+    if types.aggregate(c,type) or type == kinds.TY_VOID() { return }
+    size := c.types[type].size
+    signed := c.types[type].signed_integer
+    if size == 1 {
+        if signed { writer.append(c,out,"    movsbq (%rax), %rax\n") }
+        else { writer.append(c,out,"    movzbl (%rax), %eax\n") }
+    } else if size == 2 {
+        if signed { writer.append(c,out,"    movswq (%rax), %rax\n") }
+        else { writer.append(c,out,"    movzwl (%rax), %eax\n") }
+    } else if size == 4 and signed { writer.append(c,out,"    movslq (%rax), %rax\n") }
+    else {
+        register := "eax"
+        if size == 8 { register = "rax" }
+        writer.text(c,out,"    mov (%rax), %{}\n",register)
+    }
+}
+
+pub fn store(c: *model.Context, out: *writer.Buffer, type: i32) {
+    if type == kinds.TY_VOID() { return }
+    if types.aggregate(c,type) {
+        writer.append(c,out,"    mov %rax, %rsi\n    mov %rdi, %rax\n")
+        writer.integer(c,out,"    mov ${}, %ecx\n    rep movsb\n",c.types[type].size)
+        return
+    }
+    size := c.types[type].size
+    register := "eax"
+    if size == 1 { register = "al" }
+    if size == 2 { register = "ax" }
+    if size == 8 { register = "rax" }
+    writer.text(c,out,"    mov %{}, (%rdi)\n",register)
+}
+
+pub fn load_chunk(c: *model.Context, out: *writer.Buffer, base: str, offset: i32, bytes: i32, register: str) {
+    writer.two_texts(c,out,"    xor %{}, %{}\n",register,register)
+    index := bytes-1
+    while index >= 0 {
+        writer.text(c,out,"    shl $8, %{}\n",register)
+        writer.integer_text(c,out,"    movzbl {}(%{}), %r11d\n",offset+index,base)
+        writer.text(c,out,"    or %r11, %{}\n",register)
+        index -= 1
+    }
+}
+
+pub fn store_chunk(c: *model.Context, out: *writer.Buffer, base: str, offset: i32, bytes: i32, register: str) {
+    writer.text(c,out,"    mov %{}, %r11\n",register)
+    for index in 0..bytes {
+        writer.integer_text(c,out,"    mov %r11b, {}(%{})\n",offset+index,base)
+        writer.append(c,out,"    shr $8, %r11\n")
+    }
+}
+
+pub fn float_suffix(type: i32) -> str {
+    if type == kinds.TY_F32() { return "ss" }
+    return "sd"
+}
+
+pub fn float_input(c: *model.Context, out: *writer.Buffer, type: i32) {
+    if type == kinds.TY_F32() { writer.append(c,out,"    movd %eax, %xmm0\n") }
+    else { writer.append(c,out,"    movq %rax, %xmm0\n") }
+}
+
+pub fn float_output(c: *model.Context, out: *writer.Buffer, type: i32) {
+    if type == kinds.TY_F32() { writer.append(c,out,"    movd %xmm0, %eax\n") }
+    else { writer.append(c,out,"    movq %xmm0, %rax\n") }
+}
+
+pub fn integer_to_float(c: *model.Context, out: *writer.Buffer, source: i32, target: i32) {
+    branch := label(c)
+    wide_unsigned := source == kinds.TY_U64()
+    if wide_unsigned {
+        writer.integer(c,out,"    test %rax, %rax\n    jns .Lfloat_low{}\n",branch)
+        writer.append(c,out,"    mov %rax, %rcx\n    and $1, %ecx\n    shr %rax\n    or %rcx, %rax\n")
+        writer.text(c,out,"    cvtsi2{}q %rax, %xmm0\n",float_suffix(target))
+        writer.text_two_integers(c,out,"    add{} %xmm0, %xmm0\n    jmp .Lfloat_cast{}\n.Lfloat_low{}:\n",float_suffix(target),branch,branch)
+    }
+    writer.text(c,out,"    cvtsi2{}q %rax, %xmm0\n",float_suffix(target))
+    if wide_unsigned { writer.integer(c,out,".Lfloat_cast{}:\n",branch) }
+}
+
+pub fn float_bound(c: *model.Context, out: *writer.Buffer, type: i32, power: i32, negative: bool) {
+    bound := 1.0
+    if negative { bound = -1.0 }
+    for index in 0..power { _ = index
+        bound *= 2.0 }
+    bits := 0u64
+    if type == kinds.TY_F32() { narrow := f32(bound)
+        bits = u64((*u32(&narrow)).*) }
+    else { bits = (*u64(&bound)).* }
+    writer.unsigned(c,out,"    movabs ${}, %r11\n    movq %r11, %xmm1\n",bits)
+}
+
+pub fn float_to_integer(c: *model.Context, out: *writer.Buffer, source: i32, target: i32) {
+    signed := c.types[target].signed_integer
+    power := c.types[target].size*8-i32(signed)
+    suffix := float_suffix(source)
+    writer.text(c,out,"    ucomi{} %xmm0, %xmm0\n",suffix)
+    assert_condition(c,out,"np")
+    if signed { float_bound(c,out,source,power,true) }
+    else { writer.append(c,out,"    pxor %xmm1, %xmm1\n") }
+    writer.text(c,out,"    ucomi{} %xmm1, %xmm0\n",suffix)
+    assert_condition(c,out,"ae")
+    float_bound(c,out,source,power,false)
+    writer.text(c,out,"    ucomi{} %xmm1, %xmm0\n",suffix)
+    assert_condition(c,out,"b")
+    if target == kinds.TY_U64() {
+        branch := label(c)
+        float_bound(c,out,source,63,false)
+        writer.text_integer(c,out,"    ucomi{} %xmm1, %xmm0\n    jb .Luint_low{}\n",suffix,branch)
+        writer.two_texts(c,out,"    sub{} %xmm1, %xmm0\n    cvtt{}2siq %xmm0, %rax\n",suffix,suffix)
+        writer.two_integers(c,out,"    btc $63, %rax\n    jmp .Luint_done{}\n.Luint_low{}:\n",branch,branch)
+        writer.text_integer(c,out,"    cvtt{}2siq %xmm0, %rax\n.Luint_done{}:\n",suffix,branch)
+    } else { writer.text(c,out,"    cvtt{}2siq %xmm0, %rax\n",suffix) }
+}

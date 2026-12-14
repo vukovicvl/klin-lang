@@ -1,0 +1,8 @@
+// expect: 7
+fn main() -> i32 { maybe := ?i64(4294967303)
+    if value := maybe {
+        if value != 4294967303i64 { return 1 }
+        return i32(value)
+    }
+    return 0
+}

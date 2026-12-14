@@ -1,0 +1,3 @@
+// parenthesised divisor
+// expect: 4
+(10-2)/(1+1)

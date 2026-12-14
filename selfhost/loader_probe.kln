@@ -1,0 +1,66 @@
+import selfhost.model
+import selfhost.types
+import selfhost.parser
+import selfhost.loader
+import selfhost.cli
+import selfhost.inspect
+import std.arena
+import std.io
+import std.fmt
+
+fn number(a: *arena.Arena, value: i32) {
+    text := fmt.signed(a,i64(value)) orelse "?"
+    io.print(text) else return
+    io.print(",") else return
+}
+
+fn dump(c: *model.Context, a: *arena.Arena, root: ?*model.Node) {
+    io.print("S:") else return
+    number(a,i32(c.declaration_mode))
+    number(a,i32(c.c_runtime))
+    number(a,c.type_count)
+    number(a,c.peak_bytes)
+    number(a,c.frame_used)
+    number(a,c.symbol_count)
+    number(a,c.next_string)
+    number(a,c.next_loop)
+    io.print("\n") else return
+    inspect.dump(a,root)
+    current := c.functions
+    while current != nothing {
+        function := current.!
+        io.print("F:") else return
+        number(a,function.identifier)
+        number(a,function.result)
+        number(a,function.frame_slots)
+        number(a,function.return_slot)
+        number(a,function.stack_bytes)
+        io.print("\n") else return
+        inspect.dump(a,function.body)
+        current = function.next
+    }
+    unit := c.modules
+    while unit != nothing {
+        value := unit.!
+        io.print("M:") else return
+        io.print(value.name.!) else return
+        io.print(",") else return
+        number(a,value.token_start)
+        number(a,value.token_end)
+        number(a,value.state)
+        io.print("\n") else return
+        unit = value.next
+    }
+}
+
+export fn klin_probe(argc: i32, argv: *?*u8) -> i32 {
+    a := arena.Arena{}
+    defer arena.release(&a)
+    c := model.Context{}
+    types.init(&c,&a)
+    options := cli.parse(&c,argc,argv)
+    loader.project(&c,options.input.!)
+    root := parser.program(&c)
+    dump(&c,&a,root)
+    return 0
+}

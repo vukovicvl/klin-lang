@@ -1,0 +1,14 @@
+// expect: 7
+union Inner { Item: { value: i32 }, Empty: void }
+union Outer { Box: { inner: Inner }, Empty: void }
+fn main() -> i32 { value := Outer.Box{inner: Inner.Item{value: 7}}
+    switch value {
+        Box box => {
+            switch box.inner {
+                Item item => return item.value
+                Empty => return 0
+            }
+        }
+        Empty => return 0
+    }
+}

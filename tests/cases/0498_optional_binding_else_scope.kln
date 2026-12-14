@@ -1,0 +1,5 @@
+// error: undeclared variable 'value'
+fn main() -> i32 { maybe := ?i32(7)
+    if value := maybe { return value }
+    else { return value }
+}

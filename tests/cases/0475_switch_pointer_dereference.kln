@@ -1,0 +1,9 @@
+// expect: 7
+union Value { Item: { number: i32 }, Empty: void }
+fn main() -> i32 { value := Value.Item{number: 7}
+    pointer := &value
+    switch pointer.* {
+        Item item => return item.number
+        Empty => return 0
+    }
+}

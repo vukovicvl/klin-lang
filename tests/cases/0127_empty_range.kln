@@ -1,0 +1,5 @@
+// expect: 7
+value := 7
+for index in 5..5 { value = 0 }
+for index in 6..2 { value = 0 }
+value

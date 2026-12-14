@@ -1,0 +1,24 @@
+module selfhost.main
+import selfhost.model
+import selfhost.types
+import selfhost.cli
+import selfhost.loader
+import selfhost.parser
+import selfhost.backend
+import selfhost.writer
+import selfhost.files
+import std.arena
+
+export fn klin_main(argc: i32, argv: *?*u8) -> i32 {
+    a := arena.Arena{}
+    defer arena.release(&a)
+    c := model.Context{}
+    types.init(&c,&a)
+    options := cli.parse(&c,argc,argv)
+    loader.project(&c,options.input.!)
+    root := parser.program(&c)
+    output := writer.Buffer{}
+    backend.program(&c,&output,root)
+    files.write_output(&c,options.output,writer.result(&output))
+    return 0
+}

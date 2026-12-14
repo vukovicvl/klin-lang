@@ -1,0 +1,3 @@
+// tests/cases/0001_add.kln
+// expect: 5
+2 + 3

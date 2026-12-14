@@ -1,0 +1,4 @@
+// error: defer requires a function call
+fn main() -> i32 { defer 7
+    return 0
+}

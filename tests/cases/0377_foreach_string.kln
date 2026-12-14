@@ -1,0 +1,5 @@
+// expect: 30
+fn main() -> i32 { total := 0
+    for byte in "1234" { total += i32(byte - '0') * 3 }
+    return total
+}

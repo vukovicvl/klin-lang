@@ -1,0 +1,7 @@
+// expect: 7
+union Failure { Missing: void }
+fn work() -> void!Failure { return void!Failure(Failure.Missing{}) }
+fn main() -> i32 { count := 0
+    work() else |problem| { count += 7 }
+    return count
+}

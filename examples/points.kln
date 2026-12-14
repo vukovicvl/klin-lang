@@ -1,0 +1,29 @@
+struct Point {
+    x: i32
+    y: i32
+}
+
+fn translate(points: *[3]Point, horizontal: i32, vertical: i32) {
+    for index in 0..points.len {
+        points.*[index].x += horizontal
+        points.*[index].y += vertical
+    }
+}
+
+fn total(points: [3]Point) -> i32 {
+    sum := 0
+    for index in 0..points.len {
+        sum += points[index].x + points[index].y
+    }
+    return sum
+}
+
+fn main() -> i32 {
+    points := [
+        Point{x: 1, y: 2},
+        Point{x: 3, y: 4},
+        Point{x: 5, y: 6},
+    ]
+    translate(&points, 1, 2)
+    return total(points)
+}

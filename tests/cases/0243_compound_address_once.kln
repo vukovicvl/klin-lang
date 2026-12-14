@@ -1,0 +1,7 @@
+// expect: 10
+fn target(value: *i32,count: *i32) -> *i32 { count.* += 1
+return value }
+fn main() -> i32 { value := 7
+count := 0
+target(&value,&count).* += 2
+return value+count }

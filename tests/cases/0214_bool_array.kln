@@ -1,0 +1,5 @@
+// expect: 1
+fn main() -> i32 { values := [true,false,true]
+values[1] = true
+if values[0] and values[1] and values[2] { return 1 }
+return 0 }

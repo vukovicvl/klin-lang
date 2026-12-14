@@ -1,0 +1,7 @@
+// expect: 7
+struct Point { x: i32,y: i32 }
+fn mutate(point: *Point) -> i32 { point.x = 99
+return 1 }
+fn first(point: Point,ignored: i32) -> i32 { return point.x }
+fn main() -> i32 { point := Point{x:7,y:8}
+return first(point,mutate(&point)) }

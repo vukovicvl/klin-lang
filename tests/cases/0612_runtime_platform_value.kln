@@ -1,0 +1,5 @@
+// expect: 7
+fn main() -> i32 { platform := @os
+    if platform == .linux { return 7 }
+    return 0
+}

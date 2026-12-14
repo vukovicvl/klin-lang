@@ -1,0 +1,9 @@
+// expect: 12
+index := 0
+sum := 0
+while index < 6 {
+index = index + 1
+if index % 2 != 0 { continue }
+sum = sum + index
+}
+sum

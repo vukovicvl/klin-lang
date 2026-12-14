@@ -1,0 +1,8 @@
+// expect: 7
+union Value { Item: {}, Empty: void }
+fn main() -> i32 { value := Value.Item{}
+    switch value {
+        Item item => return 7
+        Empty => return 0
+    }
+}

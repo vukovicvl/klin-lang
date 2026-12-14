@@ -1,0 +1,5 @@
+// self-referential assign
+// expect: 6
+x := 5
+x = x + 1
+x

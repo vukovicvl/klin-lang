@@ -1,0 +1,5 @@
+// error: type requires an initializer
+struct Window { values: []u8 }
+fn main() -> i32 { value := Window{}
+    return 0
+}

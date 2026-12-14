@@ -1,0 +1,5 @@
+// expect: 128
+minimum := -2147483647 - 1
+divisor := -1
+result := minimum / divisor
+(result >> 24) & 255

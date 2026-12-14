@@ -1,0 +1,106 @@
+module selfhost.lextext
+import selfhost.model
+import selfhost.kinds
+import selfhost.lexbase
+import selfhost.diagnostic
+import std.arena
+import std.str
+
+fn escaped(s: *model.Lexer, span: model.Span) -> u8 {
+    character := lexbase.byte(s,0)
+    lexbase.advance(s,1)
+    if character == 48 { return 0 }
+    if character == 110 { return 10 }
+    if character == 114 { return 13 }
+    if character == 116 { return 9 }
+    if character == 92 or character == 39 or character == 34 { return character }
+    lexbase.fail(s,span,"unsupported character escape")
+    return 0
+}
+
+pub fn string(s: *model.Lexer) {
+    span := lexbase.span(s,1)
+    lexbase.advance(s,1)
+    while lexbase.byte(s,0) != 0 and lexbase.byte(s,0) != 34 and lexbase.byte(s,0) != 10 {
+        if lexbase.byte(s,0) == 92 {
+            lexbase.advance(s,1)
+            if lexbase.byte(s,0) == 0 or lexbase.byte(s,0) == 10 { break }
+        }
+        lexbase.advance(s,1)
+    }
+    end := s.cursor
+    span.length = end-span.start
+    if lexbase.byte(s,0) != 34 { lexbase.fail(s,span,"unterminated string") }
+    span.length += 1
+    allocation := arena.bytes(s.allocator.!,u64(span.length))
+    if allocation == nothing { diagnostic.fatal("out of memory") }
+    bytes := allocation.!
+    s.cursor = span.start+1
+    s.column = span.column+1
+    length := 0
+    while s.cursor < end {
+        byte := lexbase.byte(s,0)
+        lexbase.advance(s,1)
+        if byte == 92 { byte = escaped(s,span) }
+        bytes[length] = byte
+        length += 1
+    }
+    lexbase.advance(s,1)
+    lexbase.push(s,kinds.TK_STRING(),span,?str(bytes[..length]),i64(length))
+}
+
+pub fn character(s: *model.Lexer) {
+    span := lexbase.span(s,1)
+    lexbase.advance(s,1)
+    byte := lexbase.byte(s,0)
+    if byte == 0 or byte == 10 or byte == 39 { lexbase.fail(s,span,"expected one byte in character literal") }
+    lexbase.advance(s,1)
+    if byte == 92 {
+        if lexbase.byte(s,0) == 0 or lexbase.byte(s,0) == 10 {
+            lexbase.fail(s,span,"unterminated character literal")
+        }
+        byte = escaped(s,span)
+    }
+    if lexbase.byte(s,0) != 39 { lexbase.fail(s,span,"character literal must contain one byte") }
+    lexbase.advance(s,1)
+    span.length = s.cursor-span.start
+    lexbase.push(s,kinds.TK_CHAR(),span,nothing,0)
+    storage := s.tokens.!
+    token := &storage[s.count-1]
+    token.number = u64(byte)
+    token.literal_type = kinds.TY_U8()
+    token.suffixed = true
+}
+
+pub fn config(s: *model.Lexer) {
+    span := lexbase.span(s,1)
+    lexbase.advance(s,1)
+    while lexbase.ident_char(lexbase.byte(s,0)) { lexbase.advance(s,1) }
+    span.length = s.cursor-span.start
+    source := s.source.!
+    text := source[span.start..s.cursor]
+    value := -1i64
+    if str.equal(text,"@debug") { value = 0 }
+    if str.equal(text,"@os") { value = 1 }
+    if str.equal(text,"@arch") { value = 2 }
+    if value < 0 { lexbase.fail(s,span,"unknown compile-time builtin") }
+    lexbase.push(s,kinds.TK_CONFIG(),span,nothing,value)
+}
+
+pub fn newline(s: *model.Lexer) {
+    lexbase.push(s,kinds.TK_NEWLINE(),lexbase.span(s,1),nothing,0)
+    s.cursor += 1
+    s.line += 1
+    s.column = 1
+}
+
+pub fn block_comment(s: *model.Lexer) {
+    start := lexbase.span(s,2)
+    lexbase.advance(s,2)
+    while lexbase.byte(s,0) != 42 or lexbase.byte(s,1) != 47 {
+        if lexbase.byte(s,0) == 0 { lexbase.fail(s,start,"unterminated block comment") }
+        if lexbase.byte(s,0) == 10 { newline(s) }
+        else { lexbase.advance(s,1) }
+    }
+    lexbase.advance(s,2)
+}

@@ -1,0 +1,9 @@
+// expect: 7
+union Value { Pair: { first: i32, second: i32 }, Empty: void }
+struct Layout { tag: u8, first: i32, second: i32 }
+fn copy(value: Value) -> Value { return value }
+fn main() -> i32 {
+    value := copy(Value.Pair{first: 3, second: 4})
+    layout := *Layout(&value)
+    return layout.first + layout.second
+}

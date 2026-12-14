@@ -1,0 +1,7 @@
+module main
+import geometry.point
+
+fn main() -> i32 {
+    value := point.Point{x: 3, y: 4}
+    return point.sum(value)
+}

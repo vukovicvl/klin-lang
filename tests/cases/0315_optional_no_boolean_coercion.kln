@@ -1,0 +1,4 @@
+// error: condition requires bool
+fn main() -> i32 { optional: ?*i32 = nothing
+if optional { return 1 }
+return 0 }

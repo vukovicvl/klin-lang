@@ -1,0 +1,4 @@
+// error: ok payload type mismatch
+union Failure { Missing: void }
+fn work() -> i32!Failure { return ok(true) }
+fn main() -> i32 { return 0 }

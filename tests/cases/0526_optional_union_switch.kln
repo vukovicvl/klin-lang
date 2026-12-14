@@ -1,0 +1,13 @@
+// expect: 7
+union Choice { Item: { value: i32 }, Empty: void }
+fn main() -> i32 { maybe := ?Choice(Choice.Item{value: 7})
+    switch maybe {
+        has choice => {
+            switch choice {
+                Item item => return item.value
+                Empty => return 0
+            }
+        }
+        nothing => return 1
+    }
+}

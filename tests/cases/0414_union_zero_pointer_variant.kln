@@ -1,0 +1,5 @@
+// error: type requires an initializer
+union Value { Reference: { value: *i32 }, Empty: void }
+fn main() -> i32 { value: Value
+    return 0
+}

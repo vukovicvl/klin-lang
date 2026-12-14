@@ -1,0 +1,7 @@
+// error: optional pointer must be checked before dereference
+union Choice { Empty: void }
+fn main() -> i32 { pointer: ?*Choice = nothing
+    switch pointer.* {
+        Empty => return 0
+    }
+}

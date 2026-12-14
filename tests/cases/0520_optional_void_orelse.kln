@@ -1,0 +1,7 @@
+// expect: 1
+fn mark(count: *i32) { count.* += 1 }
+fn main() -> i32 { count := 0
+    maybe: ?void = nothing
+    maybe orelse mark(&count)
+    return count
+}

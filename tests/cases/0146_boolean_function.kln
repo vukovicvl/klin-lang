@@ -1,0 +1,5 @@
+// expect: 9
+fn positive(value: i32) -> bool { return value > 0 }
+fn main() -> i32 {
+if positive(3) { return 9 } else { return 0 }
+}

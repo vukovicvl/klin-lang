@@ -1,0 +1,4 @@
+// expect: 1
+struct Node { next: *Node, value: i32 }
+fn accept(node: *Node) -> i32 { return node.value }
+fn main() -> i32 { return 1 }

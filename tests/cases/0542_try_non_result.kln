@@ -1,0 +1,6 @@
+// error: try requires an error result
+union Failure { Missing: void }
+fn work() -> i32!Failure { value := try 7
+    return ok(value)
+}
+fn main() -> i32 { return 0 }

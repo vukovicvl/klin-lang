@@ -1,0 +1,4 @@
+// expect: 9
+fn make() -> [3]i32 { return [2,3,4] }
+fn main() -> i32 { values := make()
+return values[0]+values[1]+values[2] }

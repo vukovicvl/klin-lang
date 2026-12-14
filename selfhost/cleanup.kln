@@ -1,0 +1,32 @@
+module selfhost.cleanup
+import selfhost.model
+import selfhost.memory
+import selfhost.parsebase
+import selfhost.kinds
+
+pub fn capture(c: *model.Context, limit: ?*model.Scope) -> ?*model.Cleanup {
+    head: ?*model.Cleanup
+    tail := &head
+    current_scope := c.current_scope
+    while current_scope != limit {
+        scope := current_scope.!
+        current := scope.defers
+        while current != nothing {
+            defer_item := current.!
+            copy := memory.cleanup(c)
+            copy.call = defer_item.call
+            tail.* = ?*model.Cleanup(copy)
+            tail = &copy.next
+            current = defer_item.next
+        }
+        current_scope = scope.parent
+    }
+    return head
+}
+
+pub fn finish_return(c: *model.Context, node: *model.Node) {
+    node.cleanup = capture(c,nothing)
+    if node.cleanup != nothing and node.function.!.result != kinds.TY_VOID() {
+        node.slot = parsebase.reserve(c,node.function.!.result,node.span)
+    }
+}

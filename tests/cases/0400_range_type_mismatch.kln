@@ -1,0 +1,6 @@
+// error: range endpoints must have the same integer type
+fn main() -> i32 { first := 0i32
+    last := 3u64
+    for index in first..last { }
+    return 0
+}

@@ -1,0 +1,9 @@
+// error: unreachable else
+union Choice { First: void, Second: void }
+fn main() -> i32 { value := Choice.First{}
+    switch value {
+        else => return 1
+        First => return 2
+        Second => return 3
+    }
+}

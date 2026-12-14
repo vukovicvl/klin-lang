@@ -1,0 +1,70 @@
+module selfhost.inspect
+import selfhost.model
+import std.arena
+import std.io
+import std.fmt
+
+fn signed(a: *arena.Arena, value: i64) {
+    text := fmt.signed(a,value) orelse "?"
+    io.print(text) else return
+    io.print(",") else return
+}
+
+fn unsigned(a: *arena.Arena, value: u64) {
+    text := fmt.unsigned(a,value) orelse "?"
+    io.print(text) else return
+    io.print(",") else return
+}
+
+fn bytes(text: str) {
+    hex := "0123456789abcdef"
+    for byte in text {
+        high := i32(byte >> 4)
+        low := i32(byte & 15)
+        io.print(hex[high..high+1]) else return
+        io.print(hex[low..low+1]) else return
+    }
+}
+
+fn header(a: *arena.Arena, node: *model.Node) {
+    io.print("N:") else return
+    signed(a,i64(node.kind))
+    signed(a,i64(node.type))
+    signed(a,node.value)
+    unsigned(a,node.number)
+    signed(a,i64(node.slot))
+    signed(a,i64(node.span.line))
+    signed(a,i64(node.span.column))
+    signed(a,i64(node.span.length))
+    if function := node.function { signed(a,i64(function.identifier)) }
+    else { signed(a,-1) }
+    if field := node.member { signed(a,i64(field.type))
+        signed(a,i64(field.offset)) }
+    else { signed(a,-1)
+        signed(a,-1) }
+    if variant := node.variant { signed(a,i64(variant.type))
+        signed(a,i64(variant.tag)) }
+    else { signed(a,-1)
+        signed(a,-1) }
+    if literal := node.literal_next { signed(a,literal.value) }
+    else { signed(a,-1) }
+    io.print("\nB:") else return
+    if literal := node.literal { bytes(literal.text.!) }
+    io.print("\n") else return
+}
+
+pub fn dump(a: *arena.Arena, item: ?*model.Node) {
+    if item == nothing { io.print("Z\n") else return
+        return }
+    node := item.!
+    header(a,node)
+    dump(a,node.lhs)
+    dump(a,node.rhs)
+    dump(a,node.alternative)
+    dump(a,node.next)
+    io.print("C\n") else return
+    current := node.cleanup
+    while current != nothing { dump(a,current.!.call)
+        current = current.!.next }
+    io.print("E\n") else return
+}

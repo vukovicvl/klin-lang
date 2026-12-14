@@ -1,0 +1,10 @@
+// expect: 0
+fn add(count: *i32) { count.* += 1 }
+fn work(count: *i32) {
+    if true { return }
+    defer add(count)
+}
+fn main() -> i32 { count := 0
+    work(&count)
+    return count
+}

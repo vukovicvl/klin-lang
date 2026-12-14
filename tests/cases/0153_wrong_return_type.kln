@@ -1,0 +1,2 @@
+// error: return type mismatch
+fn main() -> i32 { return true }

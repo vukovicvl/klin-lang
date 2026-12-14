@@ -1,0 +1,7 @@
+// error: cannot assign a value of a different type
+union First { Empty: void }
+union Second { Empty: void }
+fn main() -> i32 { value := First.Empty{}
+    value = Second.Empty{}
+    return 0
+}

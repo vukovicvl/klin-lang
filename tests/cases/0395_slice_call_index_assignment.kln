@@ -1,0 +1,6 @@
+// expect: 9
+fn identity(values: []i32) -> []i32 { return values }
+fn main() -> i32 { values := [1, 2]
+    identity(values[..])[0] = 9
+    return values[0]
+}

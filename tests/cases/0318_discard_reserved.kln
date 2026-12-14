@@ -1,0 +1,3 @@
+// error: discard name cannot be declared
+fn main() -> i32 { _ := 7
+return 0 }

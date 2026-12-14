@@ -1,0 +1,5 @@
+// expect: 6
+struct Message { text: str }
+fn main() -> i32 { messages := [Message{text: "first"}, Message{text: "second"}]
+    return i32(messages[1].text.len)
+}

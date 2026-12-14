@@ -1,0 +1,6 @@
+// expect: 7
+struct Node { value: i32, children: []Node }
+fn main() -> i32 { empty: [0]Node = []
+    node := Node{value: 7, children: empty[..]}
+    return node.value + i32(node.children.len)
+}

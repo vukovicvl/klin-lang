@@ -1,0 +1,3 @@
+// empty program exits 0
+// expect: 0
+// nothing but a comment

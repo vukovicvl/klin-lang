@@ -1,0 +1,7 @@
+// expect: 42
+value := 0
+if true { a := 20
+b := 22
+value = a + b }
+a := 99
+value

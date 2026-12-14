@@ -1,0 +1,2 @@
+// signal: SIGILL
+fn main() -> i32 { return i32("abc"[3]) }

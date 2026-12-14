@@ -1,0 +1,8 @@
+// expect: 7
+union Failure { Missing: void }
+fn main() -> i32 { result := i32!Failure(7)
+    switch result {
+        ok value => return value
+        Missing => return 0
+    }
+}

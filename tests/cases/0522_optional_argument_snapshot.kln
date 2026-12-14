@@ -1,0 +1,12 @@
+// expect: 7
+struct Point { x: i32 }
+fn replace(maybe: *?Point) -> i32 { maybe.* = nothing
+    return 0
+}
+fn take(maybe: ?Point, ignored: i32) -> i32 {
+    if point := maybe { return point.x }
+    return 0
+}
+fn main() -> i32 { maybe := ?Point(Point{x: 7})
+    return take(maybe, replace(&maybe))
+}

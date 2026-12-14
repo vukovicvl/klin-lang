@@ -1,0 +1,7 @@
+// expect: 21
+struct Large { values: [6]i32 }
+fn make() -> Large { return Large{values:[1,2,3,4,5,6]} }
+fn main() -> i32 { value := make()
+sum := 0
+for index in 0..6 { sum += value.values[index] }
+return sum }

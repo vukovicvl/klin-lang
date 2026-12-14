@@ -1,0 +1,9 @@
+// expect: 13
+struct Window { values: []i32, active: bool }
+fn main() -> i32 {
+    values := [6, 7]
+    windows := [Window{values: values[..1], active: true}, Window{values: values[1..], active: false}]
+    copy := windows[0]
+    copy.values = windows[1].values
+    return copy.values[0] + windows[0].values[0]
+}

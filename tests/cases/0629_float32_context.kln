@@ -1,0 +1,6 @@
+// expect: 7
+struct Point { x: f32, y: f32 }
+fn scale(p: Point, factor: f32) -> Point { return Point{x:p.x*factor,y:p.y*factor} }
+fn main() -> i32 { p := scale(Point{x:1.5,y:2.0},2.0)
+    return i32(p.x+p.y)
+}

@@ -1,0 +1,12 @@
+// expect: 7
+union Failure { Missing: void }
+fn fail() -> void!Failure { return void!Failure(Failure.Missing{}) }
+fn main() -> i32 {
+    result := ?void(fail() else |error| {
+        for index in 0..3 { continue }
+    })
+    switch result {
+        has => return 7
+        nothing => return 0
+    }
+}

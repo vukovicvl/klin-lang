@@ -1,0 +1,7 @@
+// expect: 7
+module conditional
+if @os == .linux {
+    fn main() -> i32 { return 7 }
+} else {
+    fn main() -> i32 { return missing_on_other_platform }
+}

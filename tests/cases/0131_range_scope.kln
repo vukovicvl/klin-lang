@@ -1,0 +1,3 @@
+// error: undeclared variable 'index'
+for index in 0..3 { index }
+index

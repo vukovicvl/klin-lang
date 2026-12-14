@@ -1,0 +1,7 @@
+// expect: 7
+fn fail(value: *i32) -> *i32 { _ = 1/0
+return value }
+fn main() -> i32 { value := 7
+optional := ?*i32(&value)
+pointer := optional orelse fail(&value)
+return pointer.* }

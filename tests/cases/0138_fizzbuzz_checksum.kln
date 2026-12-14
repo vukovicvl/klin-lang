@@ -1,0 +1,9 @@
+// expect: 57
+checksum := 0
+for number in 1..101 {
+if number % 15 == 0 { checksum = checksum + 15 }
+else if number % 3 == 0 { checksum = checksum + 3 }
+else if number % 5 == 0 { checksum = checksum + 5 }
+else { checksum = checksum + number }
+}
+checksum

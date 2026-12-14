@@ -1,0 +1,8 @@
+// expect: 100
+fn replace(text: *str) -> i32 { text.* = "xyz"
+    return 3
+}
+fn take(text: str, ignored: i32) -> i32 { return i32(text[0]) + ignored }
+fn main() -> i32 { text := "abc"
+    return take(text, replace(&text))
+}

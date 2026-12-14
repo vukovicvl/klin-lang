@@ -1,0 +1,6 @@
+// expect: 8
+struct Outer { item: Inner, flag: bool }
+struct Inner { value: i32 }
+fn main() -> i32 { outer := Outer{ item: Inner{value: 7}, flag: true }
+outer.item.value += 1
+return outer.item.value }

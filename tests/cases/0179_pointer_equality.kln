@@ -1,0 +1,7 @@
+// expect: 1
+fn main() -> i32 { a := 1
+b := 2
+p := &a
+q := &b
+if p == &a and p != q { return 1 }
+return 0 }

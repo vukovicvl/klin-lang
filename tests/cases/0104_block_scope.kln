@@ -1,0 +1,7 @@
+// expect: 7
+value := 0
+if true {
+    local := 7
+    value = local
+}
+value

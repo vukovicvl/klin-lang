@@ -1,0 +1,4 @@
+// expect: 255
+fn main() -> i32 { value := 0b1111_1111u8
+    return i32(value)
+}

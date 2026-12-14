@@ -1,0 +1,8 @@
+// expect: 0
+union Value { Number: { value: i32 }, Empty: void }
+fn main() -> i32 { value: Value
+    switch value {
+        Number number => return number.value
+        Empty => return 1
+    }
+}

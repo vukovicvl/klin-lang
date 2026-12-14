@@ -1,0 +1,14 @@
+// error: duplicate case
+union Choice { First: void, Second: void }
+fn main() -> i32 { value := Choice.First{}
+    switch value {
+        First => {
+            switch value {
+                First => return 1
+                First => return 2
+                Second => return 3
+            }
+        }
+        Second => return 4
+    }
+}

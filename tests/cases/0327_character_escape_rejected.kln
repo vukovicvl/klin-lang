@@ -1,0 +1,3 @@
+// error: unsupported character escape
+fn main() -> i32 { value := '\q'
+return 0 }

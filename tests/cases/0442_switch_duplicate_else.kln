@@ -1,0 +1,9 @@
+// error: duplicate else
+union Choice { First: void, Second: void }
+fn main() -> i32 { value := Choice.First{}
+    switch value {
+        First => return 1
+        else => return 2
+        else => return 3
+    }
+}

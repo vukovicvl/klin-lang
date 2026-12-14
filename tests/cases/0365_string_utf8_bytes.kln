@@ -1,0 +1,7 @@
+// expect: 0
+fn main() -> i32 { text := "ž中"
+    if text.len != 5u64 { return 1 }
+    if text[0] != 197u8 or text[1] != 190u8 { return 2 }
+    if text[2] != 228u8 or text[3] != 184u8 or text[4] != 173u8 { return 3 }
+    return 0
+}

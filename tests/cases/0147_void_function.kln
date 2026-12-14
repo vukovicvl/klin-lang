@@ -1,0 +1,6 @@
+// expect: 7
+fn noop() { return }
+fn main() -> i32 {
+noop()
+return 7
+}

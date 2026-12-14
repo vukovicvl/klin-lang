@@ -1,0 +1,9 @@
+// expect: 7
+struct Box { value: i32!Failure }
+union Failure { Invalid: { code: i32 } }
+fn main() -> i32 { box := Box{value: i32!Failure(Failure.Invalid{code: 7})}
+    switch box.value {
+        ok value => return value
+        Invalid error => return error.code
+    }
+}

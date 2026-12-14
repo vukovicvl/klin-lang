@@ -1,0 +1,4 @@
+// expect: 250
+sum := 0
+for index in -3..0 { sum = sum + index }
+sum

@@ -1,0 +1,6 @@
+// expect: 1
+struct Flags { first: bool,second: bool,third: bool }
+fn make() -> Flags { return Flags{first:true,second:false,third:true} }
+fn main() -> i32 { value := make()
+if value.first and not value.second and value.third { return 1 }
+return 0 }

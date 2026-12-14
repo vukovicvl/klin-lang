@@ -1,0 +1,7 @@
+// expect: 7
+module conditional
+if @os == .windows {
+    import platform_specific.not_present
+} else {
+    fn main() -> i32 { return 7 }
+}

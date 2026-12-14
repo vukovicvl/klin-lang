@@ -1,0 +1,6 @@
+// expect: 7
+fn main() -> i32 { value := 7
+values: [2]?*i32 = [nothing,?*i32(&value)]
+if first := values[0] { return 99 }
+if second := values[1] { return second.* }
+return 98 }

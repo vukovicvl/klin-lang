@@ -1,0 +1,8 @@
+// expect: 9
+union Choice { First: { value: i32 }, Second: { value: i32 } }
+fn main() -> i32 { value := Choice.Second{value: 9}
+    switch value {
+        First item => return item.value + 1
+        Second item => return item.value
+    }
+}

@@ -1,0 +1,43 @@
+import std.arena
+import std.io
+import std.fmt
+
+fn count_line(a: *arena.Arena, name: str, value: u64) -> void!io.Error {
+    if text := fmt.unsigned(a,value) {
+        try io.print(name)
+        try io.print(text)
+        return io.print("\n")
+    }
+    return void!io.Error(io.Error.Allocation{})
+}
+
+fn run(a: *arena.Arena) -> void!io.Error {
+    text := try io.read_all(a,0,16777216)
+    lines := 0u64
+    words := 0u64
+    inside := false
+    for byte in text {
+        if byte == 10 { lines += 1 }
+        if byte == 32 or (byte >= 9 and byte <= 13) { inside = false }
+        else if not inside { words += 1
+            inside = true }
+    }
+    try count_line(a,"bytes: ",text.len)
+    try count_line(a,"lines: ",lines)
+    try count_line(a,"words: ",words)
+    return ok()
+}
+
+fn main() -> i32 {
+    a := arena.Arena{}
+    defer arena.release(&a)
+    run(&a) else |error| {
+        switch error {
+            Limit => { _ = io.write_all(2,"klin-stats: input exceeds 16 MiB\n") }
+            Allocation => { _ = io.write_all(2,"klin-stats: allocation failed\n") }
+            else => { _ = io.write_all(2,"klin-stats: input/output failed\n") }
+        }
+        return 1
+    }
+    return 0
+}

@@ -1,0 +1,52 @@
+module selfhost.diagnostic
+import selfhost.model
+import std.arena
+import std.io
+import std.fmt
+
+extern "c" fn exit(status: i32)
+
+fn print_number(a: *arena.Arena, value: i32) {
+    text := fmt.signed(a,i64(value)) orelse "?"
+    _ = io.write_all(2,text)
+}
+
+fn caret(span: model.Span) {
+    source := span.source orelse ""
+    start := span.start
+    while start > 0 and source[start-1] != 10 { start -= 1 }
+    end := span.start
+    while u64(end) < source.len and source[end] != 10 { end += 1 }
+    _ = io.write_all(2,"    ")
+    _ = io.write_all(2,source[start..end])
+    _ = io.write_all(2,"\n    ")
+    for index in start..span.start {
+        if source[index] == 9 { _ = io.write_all(2,"\t") }
+        else { _ = io.write_all(2," ") }
+    }
+    _ = io.write_all(2,"^")
+    for index in 1..span.length { _ = index
+        _ = io.write_all(2,"~") }
+    _ = io.write_all(2,"\n")
+}
+
+pub fn fail(a: *arena.Arena, span: model.Span, message: str) {
+    _ = io.write_all(2,"klinc: ")
+    _ = io.write_all(2,span.path orelse "<source>")
+    _ = io.write_all(2,":")
+    print_number(a,span.line)
+    _ = io.write_all(2,":")
+    print_number(a,span.column)
+    _ = io.write_all(2,": ")
+    _ = io.write_all(2,message)
+    _ = io.write_all(2,"\n")
+    caret(span)
+    exit(1)
+}
+
+pub fn fatal(message: str) {
+    _ = io.write_all(2,"klinc: ")
+    _ = io.write_all(2,message)
+    _ = io.write_all(2,"\n")
+    exit(1)
+}

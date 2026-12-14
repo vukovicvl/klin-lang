@@ -1,0 +1,4 @@
+// expect: 7
+fn main() -> i32 { optional: ?*i32 = nothing
+if pointer := optional { return 99 } else { return 7 }
+}

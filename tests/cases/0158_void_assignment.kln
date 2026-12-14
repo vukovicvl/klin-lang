@@ -1,0 +1,4 @@
+// error: cannot assign void
+fn f() {}
+fn main() -> i32 { value := f()
+return 0 }

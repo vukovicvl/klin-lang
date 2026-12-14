@@ -1,0 +1,227 @@
+module selfhost.declaration
+import selfhost.model
+import selfhost.memory
+import selfhost.parsebase
+import selfhost.parsetype
+import selfhost.types
+import selfhost.kinds
+import std.str
+
+pub fn skip_body(c: *model.Context) {
+    _ = parsebase.expect(c,kinds.TK_LBRACE(),"'{'")
+    depth := 1
+    while depth != 0 {
+        token := parsebase.peek(c)
+        if token.kind == kinds.TK_EOF() { types.fail(c,token.span,"expected '}'") }
+        if token.kind == kinds.TK_LBRACE() { depth += 1 }
+        if token.kind == kinds.TK_RBRACE() { depth -= 1 }
+        _ = parsebase.advance(c)
+    }
+    parsebase.end_statement(c)
+}
+
+pub fn prefix(c: *model.Context) -> model.Prefix {
+    result := model.Prefix{}
+    if parsebase.peek(c).kind == kinds.TK_PUB() { _ = parsebase.advance(c)
+        result.visible = true }
+    if parsebase.peek(c).kind == kinds.TK_EXTERN() {
+        _ = parsebase.advance(c)
+        result.external = true
+        if parsebase.peek(c).kind != kinds.TK_STRUCT() {
+            linkage := parsebase.expect(c,kinds.TK_STRING(),"\"c\" linkage")
+            if linkage.value != 1 or not str.equal(linkage.text.!,"c") {
+                types.fail(c,linkage.span,"only \"c\" linkage is supported")
+            }
+        }
+    } else if parsebase.peek(c).kind == kinds.TK_EXPORT() { _ = parsebase.advance(c)
+        result.exported = true }
+    return result
+}
+
+fn type_name(c: *model.Context, token: *model.Token, flags: model.Prefix) {
+    if flags.external and token.kind == kinds.TK_UNION() { types.fail(c,token.span,"extern requires a struct or function") }
+    name := parsebase.expect(c,kinds.TK_IDENT(),"type name")
+    if types.named(c,name) >= 0 { types.fail(c,name.span,"duplicate type") }
+    kind := kinds.TYPE_STRUCT()
+    if token.kind == kinds.TK_UNION() { kind = kinds.TYPE_UNION() }
+    type := types.create(c,kind,name.span)
+    c.types[type].name = ?*model.Token(name)
+    c.types[type].body_start = c.position
+    c.types[type].visible = flags.visible
+}
+
+fn names(c: *model.Context) {
+    start := c.position
+    parsebase.skip_newlines(c)
+    while parsebase.peek(c).kind != kinds.TK_EOF() {
+        flags := prefix(c)
+        token := parsebase.advance(c)
+        if token.kind == kinds.TK_STRUCT() or token.kind == kinds.TK_UNION() { type_name(c,token,flags) }
+        else if token.kind == kinds.TK_FN() {
+            while parsebase.peek(c).kind != kinds.TK_LBRACE() and parsebase.peek(c).kind != kinds.TK_EOF() and not (flags.external and parsebase.peek(c).kind == kinds.TK_NEWLINE()) {
+                _ = parsebase.advance(c)
+            }
+            if flags.external and parsebase.peek(c).kind == kinds.TK_LBRACE() {
+                types.fail(c,parsebase.peek(c).span,"extern function cannot have a body")
+            }
+            if flags.external { parsebase.skip_newlines(c)
+                continue }
+        } else { types.fail(c,token.span,"expected function, struct, or union declaration") }
+        skip_body(c)
+        parsebase.skip_newlines(c)
+    }
+    c.position = start
+}
+
+pub fn fields(c: *model.Context, type: i32) {
+    _ = parsebase.expect(c,kinds.TK_LBRACE(),"'{'")
+    tail := &c.types[type].fields
+    parsebase.skip_newlines(c)
+    while parsebase.peek(c).kind != kinds.TK_RBRACE() {
+        name := parsebase.expect(c,kinds.TK_IDENT(),"field name")
+        if types.field(c,type,name) != nothing { types.fail(c,name.span,"duplicate field") }
+        _ = parsebase.expect(c,kinds.TK_COLON(),"':'")
+        field := memory.field(c)
+        field.name = ?*model.Token(name)
+        field.type = parsetype.parse(c)
+        if field.type == kinds.TY_VOID() { types.fail(c,name.span,"void field") }
+        tail.* = ?*model.Field(field)
+        tail = &field.next
+        if parsebase.peek(c).kind == kinds.TK_COMMA() { _ = parsebase.advance(c) }
+        else { parsebase.end_statement(c) }
+        parsebase.skip_newlines(c)
+    }
+    _ = parsebase.advance(c)
+}
+
+fn variant_type(c: *model.Context) -> i32 {
+    if parsebase.peek(c).kind != kinds.TK_LBRACE() {
+        if types.builtin(c,parsebase.peek(c)) != kinds.TY_VOID() {
+            types.fail(c,parsebase.peek(c).span,"expected payload fields or void")
+        }
+        _ = parsebase.advance(c)
+        if parsebase.peek(c).kind == kinds.TK_BANG() {
+            types.fail(c,parsebase.peek(c).span,"expected payload fields or void")
+        }
+        return kinds.TY_VOID()
+    }
+    type := types.create(c,kinds.TYPE_STRUCT(),parsebase.peek(c).span)
+    fields(c,type)
+    return type
+}
+
+fn variants(c: *model.Context, type: i32) {
+    _ = parsebase.expect(c,kinds.TK_LBRACE(),"'{'")
+    tail := &c.types[type].variants
+    parsebase.skip_newlines(c)
+    while parsebase.peek(c).kind != kinds.TK_RBRACE() {
+        name := parsebase.expect(c,kinds.TK_IDENT(),"variant name")
+        if types.variant(c,type,name) != nothing { types.fail(c,name.span,"duplicate variant") }
+        _ = parsebase.expect(c,kinds.TK_COLON(),"':'")
+        variant := memory.variant(c)
+        variant.name = ?*model.Token(name)
+        variant.type = variant_type(c)
+        variant.tag = c.types[type].variant_count
+        c.types[type].variant_count += 1
+        tail.* = ?*model.Variant(variant)
+        tail = &variant.next
+        if parsebase.peek(c).kind == kinds.TK_COMMA() { _ = parsebase.advance(c) }
+        else { parsebase.end_statement(c) }
+        parsebase.skip_newlines(c)
+    }
+    _ = parsebase.advance(c)
+}
+
+pub fn collect_types(c: *model.Context) {
+    start := c.position
+    names(c)
+    index := kinds.PRIMITIVE_TYPES()
+    while index < c.type_count {
+        if c.types[index].name != nothing {
+            c.position = c.types[index].body_start
+            if c.types[index].kind == kinds.TYPE_STRUCT() { fields(c,index) }
+            else if c.types[index].kind == kinds.TYPE_UNION() { variants(c,index) }
+        }
+        index += 1
+    }
+    for type in 3..c.type_count {
+        span := parsebase.at(c,start).span
+        if name := c.types[type].name { span = name.span }
+        types.finish(c,type,span)
+    }
+    c.position = start
+}
+
+fn parameters(c: *model.Context, function: *model.Function) {
+    _ = parsebase.expect(c,kinds.TK_LPAREN(),"'('")
+    tail := &function.parameters
+    while parsebase.peek(c).kind != kinds.TK_RPAREN() {
+        parameter := memory.parameter(c)
+        parameter.name = ?*model.Token(parsebase.expect(c,kinds.TK_IDENT(),"parameter name"))
+        _ = parsebase.expect(c,kinds.TK_COLON(),"':'")
+        parameter.type = parsetype.parse(c)
+        if parameter.type == kinds.TY_VOID() { types.fail(c,parameter.name.!.span,"void parameter") }
+        parameter.register_index = -1
+        tail.* = ?*model.Parameter(parameter)
+        tail = &parameter.next
+        function.parameter_count += 1
+        if parsebase.peek(c).kind != kinds.TK_COMMA() { break }
+        _ = parsebase.advance(c)
+    }
+    _ = parsebase.expect(c,kinds.TK_RPAREN(),"')'")
+}
+
+fn signature(c: *model.Context, flags: model.Prefix, identifier: i32) -> *model.Function {
+    _ = parsebase.expect(c,kinds.TK_FN(),"function declaration")
+    name := parsebase.expect(c,kinds.TK_IDENT(),"function name")
+    if parsebase.find_function(c,name) != nothing { types.fail(c,name.span,"duplicate function") }
+    function := memory.function(c)
+    function.name = ?*model.Token(name)
+    function.result = kinds.TY_VOID()
+    function.identifier = identifier
+    function.external = flags.external
+    function.exported = flags.exported
+    function.visible = flags.visible
+    if flags.exported {
+        current := c.functions
+        while current != nothing {
+            previous := current.!
+            if previous.exported and types.same_name(previous.name.!,name) { types.fail(c,name.span,"duplicate exported symbol") }
+            current = previous.next
+        }
+    }
+    if flags.external { c.c_runtime = true }
+    if flags.exported and str.equal(name.text.!,"_start") { types.fail(c,name.span,"reserved linker symbol _start") }
+    parameters(c,function)
+    if parsebase.peek(c).kind == kinds.TK_ARROW() { _ = parsebase.advance(c)
+        function.result = parsetype.parse(c) }
+    if flags.external and c.types[function.result].kind == kinds.TYPE_POINTER() {
+        types.fail(c,name.span,"C pointer return must use ?*T")
+    }
+    function.body_start = c.position
+    if flags.external { parsebase.end_statement(c) }
+    else { skip_body(c) }
+    return function
+}
+
+pub fn collect_functions(c: *model.Context) {
+    tail := &c.functions
+    identifier := 0
+    parsebase.skip_newlines(c)
+    while parsebase.peek(c).kind != kinds.TK_EOF() {
+        flags := prefix(c)
+        if parsebase.peek(c).kind == kinds.TK_STRUCT() or parsebase.peek(c).kind == kinds.TK_UNION() {
+            if flags.exported { types.fail(c,parsebase.peek(c).span,"export requires a function") }
+            _ = parsebase.advance(c)
+            _ = parsebase.advance(c)
+            skip_body(c)
+            parsebase.skip_newlines(c)
+            continue
+        }
+        function := signature(c,flags,identifier)
+        identifier += 1
+        tail.* = ?*model.Function(function)
+        tail = &function.next
+        parsebase.skip_newlines(c)
+    }
+}

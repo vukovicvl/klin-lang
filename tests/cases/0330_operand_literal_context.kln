@@ -1,0 +1,6 @@
+// expect: 1
+fn main() -> i32 {
+    value := 4294967296u64
+    if value + 1 == 4294967297 and value > 0 { return 1 }
+    return 0
+}

@@ -1,0 +1,2 @@
+// error: unknown compile-time builtin
+fn main() -> i32 { return @not_a_builtin }

@@ -1,0 +1,2 @@
+// error: reserved name
+i32 := 7

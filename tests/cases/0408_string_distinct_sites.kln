@@ -1,0 +1,7 @@
+// expect: 97
+fn main() -> i32 {
+    first := "abc"
+    second := "abc"
+    first[0] = 'z'
+    return i32(second[0])
+}

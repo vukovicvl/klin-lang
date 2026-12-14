@@ -1,0 +1,2 @@
+// signal: SIGFPE
+fn main() -> i32 { return i32(1i64/0i64) }

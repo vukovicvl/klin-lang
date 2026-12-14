@@ -1,0 +1,2 @@
+// expect: 193
+fn main() -> i32 { return 0o755 - 300 }

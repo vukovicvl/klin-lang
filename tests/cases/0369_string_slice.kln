@@ -1,0 +1,5 @@
+// expect: 116
+fn main() -> i32 { text := "Klin language"
+    word := text[5..]
+    return i32(word[0]) + i32(word.len)
+}

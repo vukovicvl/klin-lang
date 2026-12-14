@@ -1,0 +1,7 @@
+// expect: 7
+fn change(values: *[3]i32) { values.*[0] = 9 }
+fn work() -> [3]i32 { values := [7, 8, 9]
+    defer change(&values)
+    return values
+}
+fn main() -> i32 { return work()[0] }

@@ -1,0 +1,9 @@
+// error: not all paths return a value
+union Choice { First: void, Second: void }
+fn main() -> i32 { value := Choice.First{}
+    result := 0
+    switch value {
+        First => result = 1
+        Second => return 2
+    }
+}

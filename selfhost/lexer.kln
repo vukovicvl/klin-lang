@@ -1,0 +1,62 @@
+module selfhost.lexer
+import selfhost.model
+import selfhost.kinds
+import selfhost.lexbase
+import selfhost.lexnumber
+import selfhost.lextext
+import selfhost.lextable
+import std.str
+
+fn name(s: *model.Lexer) {
+    span := lexbase.span(s,0)
+    while lexbase.ident_char(lexbase.byte(s,0)) { lexbase.advance(s,1) }
+    span.length = s.cursor-span.start
+    source := s.source.!
+    text := source[span.start..s.cursor]
+    lexbase.push(s,lextable.keyword(text),span,?str(text),0)
+}
+
+fn operator(s: *model.Lexer) {
+    found := lextable.operator(lexbase.byte(s,0),lexbase.byte(s,1))
+    if found.kind < 0 {
+        source := s.source.!
+        message := str.concat(s.allocator.!,"invalid character '",source[s.cursor..s.cursor+1]) orelse "invalid character"
+        complete := str.concat(s.allocator.!,message,"'") orelse message
+        lexbase.fail(s,lexbase.span(s,1),complete)
+    }
+    lexbase.push(s,found.kind,lexbase.span(s,found.width),nothing,0)
+    lexbase.advance(s,found.width)
+}
+
+pub fn lex(s: *model.Lexer, source: str, path: str) {
+    s.source = ?str(source)
+    s.path = ?str(path)
+    s.cursor = 0
+    s.line = 1
+    s.column = 1
+    while lexbase.byte(s,0) != 0 {
+        byte := lexbase.byte(s,0)
+        if byte == 10 { lextext.newline(s)
+            continue }
+        if byte == 32 or byte == 9 or byte == 13 { lexbase.advance(s,1)
+            continue }
+        if byte == 47 and lexbase.byte(s,1) == 47 {
+            while lexbase.byte(s,0) != 0 and lexbase.byte(s,0) != 10 { lexbase.advance(s,1) }
+            continue
+        }
+        if byte == 47 and lexbase.byte(s,1) == 42 { lextext.block_comment(s)
+            continue }
+        if byte >= 48 and byte <= 57 { lexnumber.number(s)
+            continue }
+        if byte == 34 { lextext.string(s)
+            continue }
+        if byte == 39 { lextext.character(s)
+            continue }
+        if byte == 64 { lextext.config(s)
+            continue }
+        if lexbase.ident_start(byte) { name(s)
+            continue }
+        operator(s)
+    }
+    lexbase.push(s,kinds.TK_EOF(),lexbase.span(s,0),nothing,0)
+}

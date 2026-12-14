@@ -1,0 +1,12 @@
+// expect: 7
+union Failure { Invalid: { code: i32 } }
+fn find() -> i32!Failure { return i32!Failure(Failure.Invalid{code: 7}) }
+fn work() -> i64!Failure { value := try find()
+    return ok(i64(value))
+}
+fn main() -> i32 {
+    switch work() {
+        ok value => return i32(value)
+        Invalid problem => return problem.code
+    }
+}

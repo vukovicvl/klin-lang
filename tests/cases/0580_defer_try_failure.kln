@@ -1,0 +1,15 @@
+// expect: 8
+union Failure { Code: { value: i32 } }
+fn add(count: *i32) { count.* += 1 }
+fn fail() -> i32!Failure { return i32!Failure(Failure.Code{value: 7}) }
+fn work(count: *i32) -> i32!Failure {
+    defer add(count)
+    value := try fail()
+    return ok(value)
+}
+fn main() -> i32 { count := 0
+    switch work(&count) {
+        ok value => return value
+        Code error => return error.value + count
+    }
+}

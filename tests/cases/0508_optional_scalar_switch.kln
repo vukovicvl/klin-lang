@@ -1,0 +1,7 @@
+// expect: 7
+fn main() -> i32 { maybe := ?i32(7)
+    switch maybe {
+        has value => return value
+        nothing => return 0
+    }
+}

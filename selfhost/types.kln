@@ -1,0 +1,316 @@
+module selfhost.types
+import selfhost.model
+import selfhost.memory
+import selfhost.kinds
+import selfhost.diagnostic
+import std.arena
+import std.str
+
+pub fn fail(c: *model.Context, span: model.Span, message: str) {
+    diagnostic.fail(c.lex.allocator.!,span,message)
+}
+
+fn primitive(c: *model.Context, type: i32, kind: i32, size: i32, alignment: i32, zeroable: bool, signed: bool) {
+    info := &c.types[type]
+    info.kind = kind
+    info.size = size
+    info.alignment = alignment
+    info.zeroable = zeroable
+    info.signed_integer = signed
+    info.state = 2
+}
+
+pub fn init(c: *model.Context, allocator: *arena.Arena) {
+    c.lex.allocator = ?*arena.Arena(allocator)
+    c.type_count = kinds.PRIMITIVE_TYPES()
+    c.expected_literal = -1
+    c.active_loop = -1
+    integer := kinds.TYPE_INTEGER()
+    primitive(c,kinds.TY_I32(),integer,4,4,true,true)
+    primitive(c,kinds.TY_BOOL(),kinds.TYPE_BOOL(),1,1,true,false)
+    primitive(c,kinds.TY_VOID(),kinds.TYPE_VOID(),0,1,false,false)
+    primitive(c,kinds.TY_I8(),integer,1,1,true,true)
+    primitive(c,kinds.TY_I16(),integer,2,2,true,true)
+    primitive(c,kinds.TY_I64(),integer,8,8,true,true)
+    primitive(c,kinds.TY_U8(),integer,1,1,true,false)
+    primitive(c,kinds.TY_U16(),integer,2,2,true,false)
+    primitive(c,kinds.TY_U32(),integer,4,4,true,false)
+    primitive(c,kinds.TY_U64(),integer,8,8,true,false)
+    primitive(c,kinds.TY_OS(),kinds.TYPE_PLATFORM(),4,4,true,false)
+    primitive(c,kinds.TY_ARCH(),kinds.TYPE_PLATFORM(),4,4,true,false)
+    primitive(c,kinds.TY_F32(),kinds.TYPE_FLOAT(),4,4,true,false)
+    primitive(c,kinds.TY_F64(),kinds.TYPE_FLOAT(),8,8,true,false)
+}
+
+pub fn integer(c: *model.Context, type: i32) -> bool { return c.types[type].kind == kinds.TYPE_INTEGER() }
+pub fn floating(c: *model.Context, type: i32) -> bool { return c.types[type].kind == kinds.TYPE_FLOAT() }
+pub fn numeric(c: *model.Context, type: i32) -> bool { return integer(c,type) or floating(c,type) or type == kinds.TY_BOOL() }
+pub fn optional_pointer(c: *model.Context, type: i32) -> bool { return c.types[type].kind == kinds.TYPE_OPTIONAL_POINTER() }
+pub fn optional(c: *model.Context, type: i32) -> bool { return optional_pointer(c,type) or c.types[type].optional }
+pub fn error_result(c: *model.Context, type: i32) -> bool { return c.types[type].error_type != 0 }
+pub fn must_use(c: *model.Context, type: i32) -> bool { return optional(c,type) or error_result(c,type) }
+
+pub fn aggregate(c: *model.Context, type: i32) -> bool {
+    kind := c.types[type].kind
+    return kind == kinds.TYPE_STRUCT() or kind == kinds.TYPE_ARRAY() or kind == kinds.TYPE_SLICE() or kind == kinds.TYPE_UNION()
+}
+
+pub fn sequence(c: *model.Context, type: i32) -> bool {
+    return c.types[type].kind == kinds.TYPE_ARRAY() or c.types[type].kind == kinds.TYPE_SLICE()
+}
+
+pub fn integer_limit(c: *model.Context, type: i32, magnitude: bool) -> u64 {
+    bits := c.types[type].size*8
+    if c.types[type].signed_integer {
+        limit := 1u64 << (bits-1)
+        if magnitude { return limit }
+        return limit-1
+    }
+    if bits == 64 { return 18446744073709551615u64 }
+    return (1u64 << bits)-1
+}
+
+pub fn same_name(first: *model.Token, second: *model.Token) -> bool {
+    return first.span.length == second.span.length and str.equal(first.text.!,second.text.!)
+}
+
+pub fn named(c: *model.Context, name: *model.Token) -> i32 {
+    for index in 3..c.type_count {
+        if declaration := c.types[index].name {
+            if declaration.owner == name.lookup_owner and same_name(declaration,name) {
+                if name.owner != name.lookup_owner and not c.types[index].visible {
+                    message := str.concat(c.lex.allocator.!,"private type '",name.text.!) orelse "private type"
+                    fail(c,name.span,str.concat(c.lex.allocator.!,message,"'") orelse message)
+                }
+                return index
+            }
+        }
+    }
+    return -1
+}
+
+pub fn field(c: *model.Context, type: i32, name: *model.Token) -> ?*model.Field {
+    current := c.types[type].fields
+    while current != nothing {
+        item := current.!
+        if same_name(item.name.!,name) { return current }
+        current = item.next
+    }
+    return nothing
+}
+
+pub fn variant(c: *model.Context, type: i32, name: *model.Token) -> ?*model.Variant {
+    current := c.types[type].variants
+    while current != nothing {
+        item := current.!
+        if same_name(item.name.!,name) { return current }
+        current = item.next
+    }
+    return nothing
+}
+
+pub fn create(c: *model.Context, kind: i32, span: model.Span) -> i32 {
+    if c.type_count == 1024 { fail(c,span,"too many types") }
+    type := c.type_count
+    c.type_count += 1
+    c.types[type] = model.TypeInfo{}
+    c.types[type].kind = kind
+    return type
+}
+
+pub fn name_token(c: *model.Context, text: str, kind: i32, span: model.Span) -> *model.Token {
+    token := memory.token(c)
+    token.kind = kind
+    token.text = ?str(text)
+    token.span = span
+    token.span.length = i32(text.len)
+    return token
+}
+
+fn result_variants(c: *model.Context, type: i32, span: model.Span) {
+    error := c.types[type].error_type
+    finish(c,error,span)
+    name := name_token(c,"ok",kinds.TK_OK(),span)
+    if variant(c,error,name) != nothing { fail(c,span,"error union cannot declare an ok variant") }
+    success := memory.variant(c)
+    success.name = ?*model.Token(name)
+    success.type = c.types[type].element
+    c.types[type].variants = ?*model.Variant(success)
+    tail := success
+    tag := 1
+    current := c.types[error].variants
+    while current != nothing {
+        source := current.!
+        item := memory.variant(c)
+        item.name = source.name
+        item.type = source.type
+        item.tag = tag
+        tag += 1
+        tail.next = ?*model.Variant(item)
+        tail = item
+        current = source.next
+    }
+    c.types[type].variant_count = tag
+}
+
+fn finish_union(c: *model.Context, type: i32, span: model.Span) {
+    info := &c.types[type]
+    if info.error_type != 0 and info.variants == nothing { result_variants(c,type,span) }
+    if info.variants == nothing { fail(c,span,"union requires at least one variant") }
+    payload_size := 0
+    alignment := 1
+    current := info.variants
+    while current != nothing {
+        item := current.!
+        finish(c,item.type,item.name.!.span)
+        payload := &c.types[item.type]
+        if payload.size > payload_size { payload_size = payload.size }
+        if payload.alignment > alignment { alignment = payload.alignment }
+        current = item.next
+    }
+    info.tag_type = kinds.TY_U8()
+    if info.variant_count > 256 { info.tag_type = kinds.TY_U16() }
+    if info.variant_count > 65536 { info.tag_type = kinds.TY_U32() }
+    tag_size := c.types[info.tag_type].size
+    info.payload_offset = (tag_size+alignment-1) & -alignment
+    if payload_size > 2147483615-info.payload_offset { fail(c,span,"type too large") }
+    info.alignment = alignment
+    if tag_size > alignment { info.alignment = tag_size }
+    info.size = (info.payload_offset+payload_size+info.alignment-1) & -info.alignment
+    first := info.variants.!.type
+    info.zeroable = first == kinds.TY_VOID() or c.types[first].zeroable
+    info.state = 2
+}
+
+pub fn finish(c: *model.Context, type: i32, span: model.Span) {
+    info := &c.types[type]
+    if info.state == 2 { return }
+    if info.state == 1 { fail(c,span,"recursive by-value type") }
+    info.state = 1
+    if info.kind == kinds.TYPE_UNION() { finish_union(c,type,span)
+        return }
+    if info.kind == kinds.TYPE_ARRAY() {
+        finish(c,info.element,span)
+        element := &c.types[info.element]
+        if info.length != 0 and element.size > 2147483615/info.length { fail(c,span,"type too large") }
+        info.size = element.size*info.length
+        info.alignment = element.alignment
+        info.zeroable = info.length == 0 or element.zeroable
+        info.state = 2
+        return
+    }
+    info.size = 0
+    info.alignment = 1
+    info.zeroable = true
+    current := info.fields
+    while current != nothing {
+        item := current.!
+        finish(c,item.type,item.name.!.span)
+        member := &c.types[item.type]
+        if member.size > 2147483615-info.size { fail(c,item.name.!.span,"type too large") }
+        item.offset = (info.size+member.alignment-1) & -member.alignment
+        info.size = item.offset+member.size
+        if member.alignment > info.alignment { info.alignment = member.alignment }
+        if not member.zeroable { info.zeroable = false }
+        current = item.next
+    }
+    info.size = (info.size+info.alignment-1) & -info.alignment
+    info.state = 2
+}
+
+pub fn array(c: *model.Context, element: i32, length: i32, span: model.Span) -> i32 {
+    if element == kinds.TY_VOID() { fail(c,span,"array element cannot be void") }
+    for index in 3..c.type_count {
+        info := &c.types[index]
+        if info.kind == kinds.TYPE_ARRAY() and info.element == element and info.length == length { return index }
+    }
+    type := create(c,kinds.TYPE_ARRAY(),span)
+    c.types[type].element = element
+    c.types[type].length = length
+    if c.types[element].state == 2 { finish(c,type,span) }
+    return type
+}
+
+pub fn pointer(c: *model.Context, element: i32, span: model.Span) -> i32 {
+    for index in 3..c.type_count {
+        if c.types[index].kind == kinds.TYPE_POINTER() and c.types[index].element == element { return index }
+    }
+    type := create(c,kinds.TYPE_POINTER(),span)
+    info := &c.types[type]
+    info.size = 8
+    info.alignment = 8
+    info.state = 2
+    info.element = element
+    return type
+}
+
+pub fn slice(c: *model.Context, element: i32, span: model.Span) -> i32 {
+    if element == kinds.TY_VOID() { fail(c,span,"slice element cannot be void") }
+    for index in kinds.PRIMITIVE_TYPES()..c.type_count {
+        if c.types[index].kind == kinds.TYPE_SLICE() and c.types[index].element == element { return index }
+    }
+    type := create(c,kinds.TYPE_SLICE(),span)
+    info := &c.types[type]
+    info.size = 16
+    info.alignment = 8
+    info.state = 2
+    info.element = element
+    return type
+}
+
+pub fn builtin(c: *model.Context, token: *model.Token) -> i32 {
+    if token.kind != kinds.TK_RESERVED() { return -1 }
+    text := token.text.!
+    if str.equal(text,"str") { return slice(c,kinds.TY_U8(),token.span) }
+    names: [14]str = ["i32","bool","void","i8","i16","i64","u8","u16","u32","u64","","","f32","f64"]
+    for index in 0..14 {
+        if names[index].len != 0 and str.equal(names[index],text) { return index }
+    }
+    return -1
+}
+
+fn optional_variants(c: *model.Context, type: i32, payload: i32, span: model.Span) {
+    empty := memory.variant(c)
+    empty.name = ?*model.Token(name_token(c,"nothing",kinds.TK_NOTHING(),span))
+    empty.type = kinds.TY_VOID()
+    present := memory.variant(c)
+    present.name = ?*model.Token(name_token(c,"has",kinds.TK_IDENT(),span))
+    present.type = payload
+    present.tag = 1
+    empty.next = ?*model.Variant(present)
+    c.types[type].variants = ?*model.Variant(empty)
+    c.types[type].variant_count = 2
+}
+
+pub fn optional_type(c: *model.Context, payload: i32, span: model.Span) -> i32 {
+    for index in kinds.PRIMITIVE_TYPES()..c.type_count {
+        if optional(c,index) and c.types[index].element == payload { return index }
+    }
+    type := create(c,kinds.TYPE_UNION(),span)
+    info := &c.types[type]
+    info.element = payload
+    if c.types[payload].kind == kinds.TYPE_POINTER() {
+        info.kind = kinds.TYPE_OPTIONAL_POINTER()
+        info.size = 8
+        info.alignment = 8
+        info.zeroable = true
+        info.state = 2
+    } else { info.optional = true }
+    optional_variants(c,type,payload,span)
+    if not optional_pointer(c,type) and c.types[payload].state == 2 { finish(c,type,span) }
+    return type
+}
+
+pub fn result(c: *model.Context, payload: i32, error: i32, span: model.Span) -> i32 {
+    if c.types[error].kind != kinds.TYPE_UNION() or c.types[error].name == nothing or optional(c,error) or error_result(c,error) {
+        fail(c,span,"error type must be a named union")
+    }
+    for index in kinds.PRIMITIVE_TYPES()..c.type_count {
+        if c.types[index].element == payload and c.types[index].error_type == error { return index }
+    }
+    type := create(c,kinds.TYPE_UNION(),span)
+    c.types[type].element = payload
+    c.types[type].error_type = error
+    if c.types[payload].state == 2 and c.types[error].state == 2 { finish(c,type,span) }
+    return type
+}

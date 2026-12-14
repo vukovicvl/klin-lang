@@ -1,0 +1,14 @@
+// expect: 8
+union Failure { Missing: void }
+fn fail() -> void!Failure { return void!Failure(Failure.Missing{}) }
+fn note(count: *i32, completed: ?void) { count.* += 1 }
+fn work(count: *i32) -> i32 {
+    defer note(count, ?void(fail() else |error| {
+        for index in 0..20 { }
+    }))
+    return 7
+}
+fn main() -> i32 { count := 0
+    value := work(&count)
+    return value + count
+}

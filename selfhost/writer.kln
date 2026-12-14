@@ -1,0 +1,116 @@
+module selfhost.writer
+import selfhost.model
+import selfhost.diagnostic
+import std.arena
+import std.fmt
+
+extern "c" fn memcpy(destination: *void, source: *void, size: u64) -> ?*void
+pub struct Buffer { data: ?[]u8, length: u64, capacity: u64 }
+pub union Arg { Signed: { value:i64 }, Unsigned: { value:u64 }, Text: { value:str } }
+
+pub fn append(c: *model.Context, buffer: *Buffer, text: str) {
+    if text.len == 0 { return }
+    if text.len > 18446744073709551615u64-buffer.length { diagnostic.fatal("output too large") }
+    required := buffer.length+text.len
+    if required > buffer.capacity {
+        capacity := buffer.capacity
+        if capacity == 0 { capacity = 4096 }
+        while capacity < required {
+            if capacity > 9223372036854775807u64 { capacity = required
+                break }
+            capacity *= 2
+        }
+        allocation := arena.bytes(c.lex.allocator.!,capacity)
+        if allocation == nothing { diagnostic.fatal("out of memory") }
+        memory := allocation.!
+        if old := buffer.data { _ = memcpy(*void(memory.ptr),*void(old.ptr),buffer.length) }
+        buffer.data = allocation
+        buffer.capacity = capacity
+    }
+    data := buffer.data.!
+    _ = memcpy(*void(data[buffer.length..].ptr),*void(text.ptr),text.len)
+    buffer.length = required
+}
+
+fn argument(c: *model.Context, value: Arg) -> str {
+    switch value {
+        Signed v => {
+            result := fmt.signed(c.lex.allocator.!,v.value)
+            if result == nothing { diagnostic.fatal("out of memory") }
+            return result.!
+        }
+        Unsigned v => {
+            result := fmt.unsigned(c.lex.allocator.!,v.value)
+            if result == nothing { diagnostic.fatal("out of memory") }
+            return result.!
+        }
+        Text v => return v.value
+    }
+}
+
+pub fn emit(c: *model.Context, buffer: *Buffer, format: str, arguments: []Arg) {
+    cursor := 0u64
+    start := 0u64
+    count := 0u64
+    while cursor < format.len {
+        if format[cursor] != 123 or cursor+1 == format.len or format[cursor+1] != 125 { cursor += 1
+            continue }
+        append(c,buffer,format[start..cursor])
+        if count == arguments.len { diagnostic.fatal("internal output argument mismatch") }
+        append(c,buffer,argument(c,arguments[count]))
+        count += 1
+        cursor += 2
+        start = cursor
+    }
+    append(c,buffer,format[start..])
+    if count != arguments.len { diagnostic.fatal("internal output argument mismatch") }
+}
+
+pub fn result(buffer: *Buffer) -> str {
+    if data := buffer.data { return data[..buffer.length] }
+    return ""
+}
+
+pub fn integer(c: *model.Context, buffer: *Buffer, format: str, value: i32) {
+    emit(c,buffer,format,[Arg.Signed{value:i64(value)}][..])
+}
+
+pub fn unsigned(c: *model.Context, buffer: *Buffer, format: str, value: u64) {
+    emit(c,buffer,format,[Arg.Unsigned{value:value}][..])
+}
+
+pub fn text(c: *model.Context, buffer: *Buffer, format: str, value: str) {
+    emit(c,buffer,format,[Arg.Text{value:value}][..])
+}
+
+pub fn two_integers(c: *model.Context, buffer: *Buffer, format: str, first: i32, second: i32) {
+    emit(c,buffer,format,[Arg.Signed{value:i64(first)},Arg.Signed{value:i64(second)}][..])
+}
+
+pub fn two_texts(c: *model.Context, buffer: *Buffer, format: str, first: str, second: str) {
+    emit(c,buffer,format,[Arg.Text{value:first},Arg.Text{value:second}][..])
+}
+
+pub fn text_integer(c: *model.Context, buffer: *Buffer, format: str, first: str, second: i32) {
+    emit(c,buffer,format,[Arg.Text{value:first},Arg.Signed{value:i64(second)}][..])
+}
+
+pub fn integer_text(c: *model.Context, buffer: *Buffer, format: str, first: i32, second: str) {
+    emit(c,buffer,format,[Arg.Signed{value:i64(first)},Arg.Text{value:second}][..])
+}
+
+pub fn three_integers(c: *model.Context, buffer: *Buffer, format: str, first: i32, second: i32, third: i32) {
+    emit(c,buffer,format,[Arg.Signed{value:i64(first)},Arg.Signed{value:i64(second)},Arg.Signed{value:i64(third)}][..])
+}
+
+pub fn text_two_integers(c: *model.Context, buffer: *Buffer, format: str, first: str, second: i32, third: i32) {
+    emit(c,buffer,format,[Arg.Text{value:first},Arg.Signed{value:i64(second)},Arg.Signed{value:i64(third)}][..])
+}
+
+pub fn text_integer_text(c: *model.Context, buffer: *Buffer, format: str, first: str, second: i32, third: str) {
+    emit(c,buffer,format,[Arg.Text{value:first},Arg.Signed{value:i64(second)},Arg.Text{value:third}][..])
+}
+
+pub fn integer_two_texts(c: *model.Context, buffer: *Buffer, format: str, first: i32, second: str, third: str) {
+    emit(c,buffer,format,[Arg.Signed{value:i64(first)},Arg.Text{value:second},Arg.Text{value:third}][..])
+}

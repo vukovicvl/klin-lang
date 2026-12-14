@@ -1,0 +1,12 @@
+// expect: 42
+union Failure { Missing: void }
+fn work() -> void!Failure { return void!Failure(Failure.Missing{}) }
+fn main() -> i32 {
+    values: [3]?void = [nothing, nothing, ?void(work() else {
+        scratch: [8]u8 = [1,1,1,1,1,1,1,1]
+    })]
+    if values[0] != nothing { return 1 }
+    if values[1] != nothing { return 2 }
+    if values[2] == nothing { return 3 }
+    return 42
+}

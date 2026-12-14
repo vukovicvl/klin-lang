@@ -1,0 +1,808 @@
+module selfhost.backend
+import selfhost.model
+import selfhost.kinds
+import selfhost.types
+import selfhost.abi
+import selfhost.machine
+import selfhost.writer
+import selfhost.parsebase
+import selfhost.diagnostic
+import std.arena
+
+fn sequence(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    gen(c,out,node)
+    if c.types[node.type].kind == kinds.TYPE_SLICE() { writer.append(c,out,"    mov 8(%rax), %rdx\n    mov (%rax), %rax\n") }
+    else { writer.integer(c,out,"    mov ${}, %edx\n",c.types[node.type].length) }
+}
+
+fn index_address(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    sequence(c,out,node.lhs.!)
+    machine.push(c,out)
+    writer.append(c,out,"    mov %rdx, %rax\n")
+    machine.push(c,out)
+    gen(c,out,node.rhs.!)
+    writer.append(c,out,"    pop %rdx\n    pop %rcx\n")
+    c.expression_depth -= 2
+    if not c.release_mode {
+        if c.types[node.rhs.!.type].signed_integer { writer.append(c,out,"    test %rax, %rax\n")
+            machine.guard(c,out,"ns") }
+        writer.append(c,out,"    cmp %rdx, %rax\n")
+        machine.guard(c,out,"b")
+    }
+    writer.integer(c,out,"    imul ${}, %rax, %rax\n    add %rcx, %rax\n",c.types[node.type].size)
+}
+
+fn slice(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    sequence(c,out,node.lhs.!)
+    machine.push(c,out)
+    writer.append(c,out,"    mov %rdx, %rax\n")
+    machine.push(c,out)
+    if start := node.rhs { gen(c,out,start) }
+    else { writer.append(c,out,"    xor %eax, %eax\n") }
+    machine.push(c,out)
+    if end := node.alternative { gen(c,out,end) }
+    else { writer.append(c,out,"    mov 8(%rsp), %rax\n") }
+    writer.append(c,out,"    pop %rcx\n    pop %rdx\n    pop %rsi\n")
+    c.expression_depth -= 3
+    if not c.release_mode {
+        if node.rhs != nothing and c.types[node.rhs.!.type].signed_integer {
+            writer.append(c,out,"    test %rcx, %rcx\n")
+            machine.guard(c,out,"ns")
+        }
+        if node.alternative != nothing and c.types[node.alternative.!.type].signed_integer {
+            writer.append(c,out,"    test %rax, %rax\n")
+            machine.guard(c,out,"ns")
+        }
+        writer.append(c,out,"    cmp %rdx, %rax\n")
+        machine.guard(c,out,"be")
+        writer.append(c,out,"    cmp %rax, %rcx\n")
+        machine.guard(c,out,"be")
+    }
+    writer.integer(c,out,"    sub %rcx, %rax\n    mov %rax, {}(%rbp)\n",-node.slot+8)
+    writer.integer(c,out,"    imul ${}, %rcx, %rcx\n    add %rsi, %rcx\n",c.types[c.types[node.type].element].size)
+    writer.two_integers(c,out,"    mov %rcx, {}(%rbp)\n    lea {}(%rbp), %rax\n",-node.slot,-node.slot)
+}
+
+fn address(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    if node.kind == kinds.ND_VAR() { writer.integer(c,out,"    lea {}(%rbp), %rax\n",-node.slot) }
+    else if node.kind == kinds.ND_INDEX() { index_address(c,out,node) }
+    else {
+        gen(c,out,node.lhs.!)
+        if node.kind == kinds.ND_FIELD() and node.value != 0 { writer.integer(c,out,"    add ${}, %rax\n",i32(node.value)) }
+    }
+}
+
+fn argument_register(c: *model.Context, out: *writer.Buffer, argument: *model.Node, parameter: *model.Parameter) {
+    register := parameter.registers[0]
+    size := c.types[argument.type].size
+    if not types.aggregate(c,argument.type) and not types.floating(c,argument.type) {
+        signed := c.types[argument.type].signed_integer
+        instruction := "mov"
+        if size == 1 {
+            instruction = "movzbl"
+            if signed { instruction = "movsbl" }
+        }
+        if size == 2 {
+            instruction = "movzwl"
+            if signed { instruction = "movswl" }
+        }
+        target := machine.argument_register(register)
+        if size == 8 { target = machine.wide_register(register) }
+        writer.text_integer_text(c,out,"    {} {}(%rbp), %{}\n",instruction,-argument.slot,target)
+        return
+    }
+    offset := 0
+    while offset < size {
+        register = parameter.registers[offset/8]
+        if register >= 0 {
+            bytes := size-offset
+            if bytes > 8 { bytes = 8 }
+            target := "r10"
+            if register < 6 { target = machine.wide_register(register) }
+            machine.load_chunk(c,out,"rbp",-argument.slot+offset,bytes,target)
+            if register >= 6 { writer.integer(c,out,"    movq %r10, %xmm{}\n",register-6) }
+        }
+        offset += 8
+    }
+}
+
+fn call_arguments(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    parameter := node.function.!.parameters
+    argument := node.lhs
+    while argument != nothing {
+        item := argument.!
+        if parameter.!.register_index < 0 {
+            writer.integer(c,out,"    lea {}(%rbp), %rax\n",-item.slot)
+            machine.load(c,out,item.type)
+            writer.integer(c,out,"    lea {}(%rsp), %rdi\n",parameter.!.stack_offset)
+            machine.store(c,out,item.type)
+        }
+        argument = item.next
+        parameter = parameter.!.next
+    }
+    parameter = node.function.!.parameters
+    argument = node.lhs
+    while argument != nothing {
+        item := argument.!
+        if parameter.!.register_index >= 0 { argument_register(c,out,item,parameter.!) }
+        argument = item.next
+        parameter = parameter.!.next
+    }
+    if abi.memory_return(c,node.type) { writer.integer(c,out,"    lea {}(%rbp), %rdi\n",-node.slot) }
+}
+
+fn call_result(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    if not types.aggregate(c,node.type) {
+        if types.floating(c,node.type) { machine.float_output(c,out,node.type) }
+        machine.normalize(c,out,node.type)
+        return
+    }
+    size := c.types[node.type].size
+    if not abi.memory_return(c,node.type) {
+        layout := abi.layout(c,node.type)
+        integers := 0
+        vectors := 0
+        for index in 0..layout.chunks {
+            bytes := size-index*8
+            if bytes > 8 { bytes = 8 }
+            if layout.classes[index] == kinds.ABI_NONE() { continue }
+            register := "rax"
+            if integers != 0 { register = "rdx" }
+            if layout.classes[index] == kinds.ABI_SSE() {
+                writer.integer(c,out,"    movq %xmm{}, %r10\n",vectors)
+                vectors += 1
+                register = "r10"
+            } else { integers += 1 }
+            machine.store_chunk(c,out,"rbp",-node.slot+index*8,bytes,register)
+        }
+    }
+    writer.integer(c,out,"    lea {}(%rbp), %rax\n",-node.slot)
+}
+
+fn call(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    current := node.lhs
+    while current != nothing {
+        argument := current.!
+        gen(c,out,argument.lhs.!)
+        writer.integer(c,out,"    lea {}(%rbp), %rdi\n",-argument.slot)
+        machine.store(c,out,argument.type)
+        current = argument.next
+    }
+    original_depth := c.expression_depth
+    stack_slots := node.function.!.stack_bytes/8
+    padding := (original_depth+stack_slots) & 1
+    allocated := (stack_slots+padding)*8
+    if allocated != 0 { writer.integer(c,out,"    sub ${}, %rsp\n",allocated) }
+    c.expression_depth += stack_slots+padding
+    call_arguments(c,out,node)
+    if node.function.!.external { writer.text(c,out,"    call {}@PLT\n",node.function.!.name.!.text.!) }
+    else { writer.integer(c,out,"    call .Lfunction{}\n",node.function.!.identifier) }
+    if allocated != 0 { writer.integer(c,out,"    add ${}, %rsp\n",allocated) }
+    c.expression_depth = original_depth
+    call_result(c,out,node)
+}
+
+fn cleanups(c: *model.Context, out: *writer.Buffer, first: ?*model.Cleanup) {
+    current := first
+    while current != nothing { gen(c,out,current.!.call.!)
+        current = current.!.next }
+}
+
+fn return_registers(c: *model.Context, out: *writer.Buffer, type: i32) {
+    layout := abi.layout(c,type)
+    integers := 0
+    vectors := 0
+    writer.append(c,out,"    mov %rax, %r10\n")
+    for index in 0..layout.chunks {
+        if layout.classes[index] == kinds.ABI_NONE() { continue }
+        bytes := c.types[type].size-index*8
+        if bytes > 8 { bytes = 8 }
+        register := "rax"
+        if integers != 0 { register = "rdx" }
+        if layout.classes[index] == kinds.ABI_SSE() { register = "r9" }
+        else { integers += 1 }
+        machine.load_chunk(c,out,"r10",index*8,bytes,register)
+        if layout.classes[index] == kinds.ABI_SSE() {
+            writer.integer(c,out,"    movq %r9, %xmm{}\n",vectors)
+            vectors += 1
+        }
+    }
+}
+
+fn returned(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    if value := node.lhs { gen(c,out,value) }
+    type := node.function.!.result
+    if node.cleanup != nothing {
+        if type != kinds.TY_VOID() {
+            writer.integer(c,out,"    lea {}(%rbp), %rdi\n",-node.slot)
+            machine.store(c,out,type)
+        }
+        cleanups(c,out,node.cleanup)
+        if type != kinds.TY_VOID() {
+            writer.integer(c,out,"    lea {}(%rbp), %rax\n",-node.slot)
+            machine.load(c,out,type)
+        }
+    }
+    if abi.memory_return(c,type) {
+        writer.integer(c,out,"    mov {}(%rbp), %rdi\n",-node.function.!.return_slot)
+        machine.store(c,out,type)
+    } else if types.aggregate(c,type) { return_registers(c,out,type) }
+    else if types.floating(c,type) { machine.float_input(c,out,type) }
+    writer.integer(c,out,"    jmp .Lreturn{}\n",node.function.!.identifier)
+}
+
+fn literal(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    writer.integer(c,out,"    lea {}(%rbp), %rdi\n    xor %eax, %eax\n",-node.slot)
+    writer.integer(c,out,"    mov ${}, %ecx\n    rep stosb\n",c.types[node.type].size)
+    current := node.lhs
+    while current != nothing {
+        item := current.!
+        writer.integer(c,out,"    lea {}(%rbp), %rax\n",-node.slot+i32(item.value))
+        machine.push(c,out)
+        gen(c,out,item.lhs.!)
+        writer.append(c,out,"    pop %rdi\n")
+        c.expression_depth -= 1
+        machine.store(c,out,item.type)
+        current = item.next
+    }
+    writer.integer(c,out,"    lea {}(%rbp), %rax\n",-node.slot)
+}
+
+// A destination inside the source needs a backwards copy. Leave DF clear.
+fn assignment_store(c: *model.Context, out: *writer.Buffer, type: i32) {
+    size := c.types[type].size
+    if not types.aggregate(c,type) or size < 2 {
+        machine.store(c,out,type)
+        return
+    }
+    branch := machine.label(c)
+    writer.append(c,out,"    mov %rax, %rsi\n    mov %rdi, %rax\n")
+    writer.integer(c,out,"    mov ${}, %ecx\n    mov %rdi, %rdx\n    sub %rsi, %rdx\n",size)
+    writer.integer(c,out,"    cmp %rcx, %rdx\n    jae .Lcopy{}\n",branch)
+    writer.append(c,out,"    lea -1(%rsi,%rcx), %rsi\n    lea -1(%rdi,%rcx), %rdi\n    std\n")
+    writer.integer(c,out,".Lcopy{}:\n    rep movsb\n    cld\n",branch)
+}
+
+fn assignment(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    address(c,out,node.lhs.!)
+    machine.push(c,out)
+    if node.kind == kinds.ND_COMPOUND() { machine.load(c,out,node.type)
+        machine.push(c,out) }
+    gen(c,out,node.rhs.!)
+    if node.kind == kinds.ND_COMPOUND() {
+        writer.append(c,out,"    mov %rax, %rcx\n    pop %rax\n")
+        c.expression_depth -= 1
+        operation := node.*
+        operation.kind = i32(node.value)
+        binary(c,out,&operation)
+    }
+    writer.append(c,out,"    pop %rdi\n")
+    c.expression_depth -= 1
+    assignment_store(c,out,node.type)
+}
+
+fn string(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    writer.integer(c,out,"    lea .Lstring{}(%rip), %rax\n",i32(node.value))
+    writer.integer(c,out,"    mov %rax, {}(%rbp)\n",-node.slot)
+    writer.two_integers(c,out,"    movq ${}, {}(%rbp)\n",i32(node.literal.!.value),-node.slot+8)
+    writer.integer(c,out,"    lea {}(%rbp), %rax\n",-node.slot)
+}
+
+fn result_tag(c: *model.Context, out: *writer.Buffer, type: i32) {
+    branch := machine.label(c)
+    size := c.types[c.types[type].tag_type].size
+    instruction := "mov"
+    if size == 1 { instruction = "movzbl" }
+    if size == 2 { instruction = "movzwl" }
+    writer.text(c,out,"    {} (%rax), %edx\n",instruction)
+    writer.three_integers(c,out,"    cmp ${}, %edx\n    jb .Lresult_tag{}\n    ud2\n.Lresult_tag{}:\n",c.types[type].variant_count,branch,branch)
+}
+
+fn error_conversion(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    source := node.lhs.!.type
+    error := node.type
+    if types.error_result(c,node.type) { error = c.types[node.type].error_type }
+    gen(c,out,node.lhs.!)
+    result_tag(c,out,source)
+    writer.append(c,out,"    mov %rax, %r10\n")
+    if node.value != 0 { writer.integer(c,out,"    add ${}, %edx\n",i32(node.value)) }
+    writer.integer(c,out,"    lea {}(%rbp), %rdi\n    xor %eax, %eax\n",-node.slot)
+    writer.integer(c,out,"    mov ${}, %ecx\n    rep stosb\n",c.types[node.type].size)
+    tag_size := c.types[c.types[node.type].tag_type].size
+    register := "edx"
+    if tag_size == 1 { register = "dl" }
+    if tag_size == 2 { register = "dx" }
+    writer.text_integer(c,out,"    mov %{}, {}(%rbp)\n",register,-node.slot)
+    writer.integer(c,out,"    lea {}(%r10), %rsi\n",c.types[source].payload_offset)
+    writer.integer(c,out,"    lea {}(%rbp), %rdi\n",-node.slot+c.types[node.type].payload_offset)
+    writer.integer(c,out,"    mov ${}, %ecx\n    rep movsb\n",c.types[error].size-c.types[error].payload_offset)
+    writer.integer(c,out,"    lea {}(%rbp), %rax\n",-node.slot)
+}
+
+fn error_handling(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    branch := machine.label(c)
+    source := node.lhs.!.type
+    gen(c,out,node.lhs.!)
+    writer.integer(c,out,"    lea {}(%rbp), %rdi\n",-node.slot)
+    machine.store(c,out,source)
+    result_tag(c,out,source)
+    writer.integer(c,out,"    test %edx, %edx\n    jne .Lerror{}\n",branch)
+    writer.integer(c,out,"    add ${}, %rax\n",c.types[source].payload_offset)
+    machine.load(c,out,node.type)
+    writer.two_integers(c,out,"    jmp .Lerror_done{}\n.Lerror{}:\n",branch,branch)
+    gen(c,out,node.rhs.!)
+    writer.integer(c,out,".Lerror_done{}:\n",branch)
+}
+
+fn tagged(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    gen(c,out,node.lhs.!)
+    machine.push(c,out)
+    writer.integer(c,out,"    lea {}(%rbp), %rdi\n    xor %eax, %eax\n",-node.slot)
+    writer.integer(c,out,"    mov ${}, %ecx\n    rep stosb\n    pop %rax\n",c.types[node.type].size)
+    c.expression_depth -= 1
+    writer.integer(c,out,"    lea {}(%rbp), %rdi\n",-node.slot+c.types[node.type].payload_offset)
+    machine.store(c,out,node.lhs.!.type)
+    tag_size := c.types[c.types[node.type].tag_type].size
+    suffix := "l"
+    if tag_size == 1 { suffix = "b" }
+    if tag_size == 2 { suffix = "w" }
+    writer.text_two_integers(c,out,"    mov{} ${}, {}(%rbp)\n",suffix,i32(node.value),-node.slot)
+    writer.integer(c,out,"    lea {}(%rbp), %rax\n",-node.slot)
+}
+
+fn optional_presence(c: *model.Context, out: *writer.Buffer, type: i32) {
+    if types.optional_pointer(c,type) { writer.append(c,out,"    test %rax, %rax\n")
+        return }
+    branch := machine.label(c)
+    writer.append(c,out,"    movzbl (%rax), %edx\n    cmp $2, %edx\n")
+    writer.two_integers(c,out,"    jb .Loptional_tag{}\n    ud2\n.Loptional_tag{}:\n",branch,branch)
+    writer.append(c,out,"    test %edx, %edx\n")
+}
+
+fn unwrapped(c: *model.Context, out: *writer.Buffer, type: i32) {
+    if types.optional_pointer(c,type) { return }
+    writer.integer(c,out,"    add ${}, %rax\n",c.types[type].payload_offset)
+    machine.load(c,out,c.types[type].element)
+}
+
+fn cast(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    source := node.lhs.!.type
+    target := node.type
+    gen(c,out,node.lhs.!)
+    if types.floating(c,source) {
+        machine.float_input(c,out,source)
+        if target == kinds.TY_BOOL() {
+            writer.text(c,out,"    pxor %xmm1, %xmm1\n    ucomi{} %xmm1, %xmm0\n",machine.float_suffix(source))
+            writer.append(c,out,"    setne %al\n    setp %cl\n    or %cl, %al\n")
+        } else if not types.floating(c,target) { machine.float_to_integer(c,out,source,target) }
+        else if source != target { writer.two_texts(c,out,"    cvt{}2{} %xmm0, %xmm0\n",machine.float_suffix(source),machine.float_suffix(target)) }
+    } else if types.floating(c,target) { machine.integer_to_float(c,out,source,target) }
+    else if target == kinds.TY_BOOL() { writer.append(c,out,"    test %rax, %rax\n    setne %al\n") }
+    if types.floating(c,target) { machine.float_output(c,out,target) }
+    machine.normalize(c,out,target)
+}
+
+fn optional(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    gen(c,out,node.lhs.!)
+    if node.kind == kinds.ND_UNWRAP() and c.release_mode { unwrapped(c,out,node.lhs.!.type)
+        return }
+    branch := machine.label(c)
+    optional_presence(c,out,node.lhs.!.type)
+    writer.integer(c,out,"    jne .Loptional{}\n",branch)
+    if node.kind == kinds.ND_ORELSE() { gen(c,out,node.rhs.!) }
+    else { writer.append(c,out,"    ud2\n") }
+    writer.two_integers(c,out,"    jmp .Loptional_end{}\n.Loptional{}:\n",branch,branch)
+    unwrapped(c,out,node.lhs.!.type)
+    writer.integer(c,out,".Loptional_end{}:\n",branch)
+}
+
+fn value(c: *model.Context, out: *writer.Buffer, node: *model.Node) -> bool {
+    kind := node.kind
+    if kind == kinds.ND_NUM() or kind == kinds.ND_CONFIG() {
+        writer.unsigned(c,out,"    movabs ${}, %rax\n",node.number)
+        machine.normalize(c,out,node.type)
+    } else if kind == kinds.ND_CAST() { cast(c,out,node) }
+    else if kind == kinds.ND_DISCARD() { gen(c,out,node.lhs.!) }
+    else if kind == kinds.ND_ERROR_CAST() { error_conversion(c,out,node) }
+    else if kind == kinds.ND_TAGGED() { tagged(c,out,node) }
+    else if kind == kinds.ND_TRY() or kind == kinds.ND_HANDLE() { error_handling(c,out,node) }
+    else if kind == kinds.ND_ORELSE() or kind == kinds.ND_UNWRAP() { optional(c,out,node) }
+    else if kind == kinds.ND_NOTHING() {
+        if types.aggregate(c,node.type) { literal(c,out,node) }
+        else { writer.append(c,out,"    xor %eax, %eax\n") }
+    } else if kind == kinds.ND_OPTIONAL_TEST() {
+        gen(c,out,node.lhs.!)
+        optional_presence(c,out,node.lhs.!.type)
+        condition := "ne"
+        if node.value == i64(kinds.ND_EQ()) { condition = "e" }
+        writer.text(c,out,"    set{} %al\n    movzbl %al, %eax\n",condition)
+    } else if kind == kinds.ND_VAR() or kind == kinds.ND_DEREF() or kind == kinds.ND_FIELD() {
+        address(c,out,node)
+        machine.load(c,out,node.type)
+    } else if kind == kinds.ND_ADDRESS() { address(c,out,node.lhs.!) }
+    else if kind == kinds.ND_ASSIGN() or kind == kinds.ND_COMPOUND() { assignment(c,out,node) }
+    else if kind == kinds.ND_LITERAL() { literal(c,out,node) }
+    else if kind == kinds.ND_SLICE() { slice(c,out,node) }
+    else if kind == kinds.ND_STRING() { string(c,out,node) }
+    else if kind == kinds.ND_INDEX() {
+        address(c,out,node)
+        machine.load(c,out,node.type)
+    } else if kind == kinds.ND_LENGTH() or kind == kinds.ND_ARRAY_PTR() {
+        gen(c,out,node.lhs.!)
+        if c.types[node.lhs.!.type].kind == kinds.TYPE_SLICE() {
+            offset := 0
+            if kind == kinds.ND_LENGTH() { offset = 8 }
+            writer.integer(c,out,"    mov {}(%rax), %rax\n",offset)
+        } else if kind == kinds.ND_LENGTH() { writer.integer(c,out,"    mov ${}, %eax\n",i32(node.value)) }
+    } else { return false }
+    return true
+}
+
+fn block(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    current := node.lhs
+    while current != nothing { gen(c,out,current.!)
+        current = current.!.next }
+    cleanups(c,out,node.cleanup)
+}
+
+fn if_value(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    branch := machine.label(c)
+    gen(c,out,node.lhs.!)
+    if node.slot != 0 { optional_presence(c,out,node.lhs.!.type) }
+    else { writer.append(c,out,"    test %eax, %eax\n") }
+    writer.integer(c,out,"    je .Lelse{}\n",branch)
+    if node.slot != 0 {
+        unwrapped(c,out,node.lhs.!.type)
+        writer.integer(c,out,"    lea {}(%rbp), %rdi\n",-node.slot)
+        machine.store(c,out,c.types[node.lhs.!.type].element)
+    }
+    gen(c,out,node.rhs.!)
+    writer.two_integers(c,out,"    jmp .Lendif{}\n.Lelse{}:\n",branch,branch)
+    if alternative := node.alternative { gen(c,out,alternative) }
+    writer.integer(c,out,".Lendif{}:\n    mov $0, %eax\n",branch)
+}
+
+fn switch_value(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    branch := machine.label(c)
+    gen(c,out,node.lhs.!)
+    writer.integer(c,out,"    lea {}(%rbp), %rdi\n",-node.slot)
+    machine.store(c,out,node.lhs.!.type)
+    if types.optional_pointer(c,node.lhs.!.type) { writer.append(c,out,"    test %rax, %rax\n    setne %al\n    movzbl %al, %eax\n") }
+    else { machine.load(c,out,c.types[node.lhs.!.type].tag_type) }
+    writer.three_integers(c,out,"    cmp ${}, %eax\n    jb .Ltag{}\n    ud2\n.Ltag{}:\n",c.types[node.lhs.!.type].variant_count,branch,branch)
+    otherwise: ?*model.Node
+    current := node.rhs
+    while current != nothing {
+        arm := current.!
+        arm.value = i64(machine.label(c))
+        if variant := arm.variant { writer.two_integers(c,out,"    cmp ${}, %eax\n    je .Lcase{}\n",variant.tag,i32(arm.value)) }
+        else { otherwise = current }
+        current = arm.next
+    }
+    if alternative := otherwise { writer.integer(c,out,"    jmp .Lcase{}\n",i32(alternative.value)) }
+    else { writer.append(c,out,"    ud2\n") }
+    current = node.rhs
+    while current != nothing {
+        arm := current.!
+        writer.integer(c,out,".Lcase{}:\n",i32(arm.value))
+        if arm.slot != 0 {
+            writer.integer(c,out,"    lea {}(%rbp), %rax\n",-node.slot+c.types[node.lhs.!.type].payload_offset)
+            machine.load(c,out,arm.variant.!.type)
+            writer.integer(c,out,"    lea {}(%rbp), %rdi\n",-arm.slot)
+            machine.store(c,out,arm.variant.!.type)
+        }
+        gen(c,out,arm.lhs.!)
+        writer.integer(c,out,"    jmp .Lswitch_end{}\n",branch)
+        current = arm.next
+    }
+    writer.integer(c,out,".Lswitch_end{}:\n    mov $0, %eax\n",branch)
+}
+
+fn while_value(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    labels := c.loop_labels.!
+    depths := c.loop_depths.!
+    previous_label := labels[node.slot]
+    previous_depth := depths[node.slot]
+    branch := machine.label(c)
+    labels[node.slot] = branch
+    depths[node.slot] = c.expression_depth
+    writer.integer(c,out,".Lhead{}:\n",branch)
+    gen(c,out,node.lhs.!)
+    writer.integer(c,out,"    test %eax, %eax\n    je .Lendloop{}\n",branch)
+    gen(c,out,node.rhs.!)
+    writer.integer(c,out,".Lstep{}:\n",branch)
+    if alternative := node.alternative { gen(c,out,alternative) }
+    writer.two_integers(c,out,"    jmp .Lhead{}\n.Lendloop{}:\n",branch,branch)
+    writer.append(c,out,"    mov $0, %eax\n")
+    labels[node.slot] = previous_label
+    depths[node.slot] = previous_depth
+}
+
+fn logical(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    branch := machine.label(c)
+    gen(c,out,node.lhs.!)
+    writer.append(c,out,"    test %eax, %eax\n")
+    instruction := "jne"
+    if node.kind == kinds.ND_LOGAND() { instruction = "je" }
+    writer.text_integer(c,out,"    {} .Llogic{}\n",instruction,branch)
+    gen(c,out,node.rhs.!)
+    writer.integer(c,out,".Llogic{}:\n",branch)
+}
+
+fn comparison_condition(kind: i32, signed: bool) -> str {
+    if kind == kinds.ND_EQ() { return "e" }
+    if kind == kinds.ND_NE() { return "ne" }
+    if signed {
+        if kind == kinds.ND_LT() { return "l" }
+        if kind == kinds.ND_GT() { return "g" }
+        if kind == kinds.ND_LE() { return "le" }
+        return "ge"
+    }
+    if kind == kinds.ND_LT() { return "b" }
+    if kind == kinds.ND_GT() { return "a" }
+    if kind == kinds.ND_LE() { return "be" }
+    return "ae"
+}
+
+fn float_binary(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    type := node.lhs.!.type
+    machine.float_input(c,out,type)
+    if type == kinds.TY_F32() { writer.append(c,out,"    movd %ecx, %xmm1\n") }
+    else { writer.append(c,out,"    movq %rcx, %xmm1\n") }
+    operation: ?str
+    if node.kind == kinds.ND_ADD() { operation = ?str("add") }
+    if node.kind == kinds.ND_SUB() { operation = ?str("sub") }
+    if node.kind == kinds.ND_MUL() { operation = ?str("mul") }
+    if node.kind == kinds.ND_DIV() { operation = ?str("div") }
+    if instruction := operation {
+        writer.two_texts(c,out,"    {}{} %xmm1, %xmm0\n",instruction,machine.float_suffix(type))
+        machine.float_output(c,out,type)
+    } else {
+        condition := comparison_condition(node.kind,false)
+        writer.two_texts(c,out,"    ucomi{} %xmm1, %xmm0\n    set{} %al\n",machine.float_suffix(type),condition)
+        if node.kind == kinds.ND_LT() or node.kind == kinds.ND_LE() or node.kind == kinds.ND_EQ() {
+            writer.append(c,out,"    setnp %dl\n    and %dl, %al\n")
+        }
+        if node.kind == kinds.ND_NE() { writer.append(c,out,"    setp %dl\n    or %dl, %al\n") }
+        writer.append(c,out,"    movzbl %al, %eax\n")
+    }
+}
+
+fn binary(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    operand := node.lhs.!.type
+    if types.floating(c,operand) { float_binary(c,out,node)
+        return }
+    left := "eax"
+    right := "ecx"
+    if c.types[operand].size == 8 { left = "rax"
+        right = "rcx" }
+    operation: ?str
+    if node.kind == kinds.ND_ADD() { operation = ?str("add") }
+    if node.kind == kinds.ND_SUB() { operation = ?str("sub") }
+    if node.kind == kinds.ND_MUL() { operation = ?str("imul") }
+    if node.kind == kinds.ND_AND() { operation = ?str("and") }
+    if node.kind == kinds.ND_OR() { operation = ?str("or") }
+    if node.kind == kinds.ND_XOR() { operation = ?str("xor") }
+    if instruction := operation {
+        writer.emit(c,out,"    {} %{}, %{}\n",[writer.Arg.Text{value:instruction},writer.Arg.Text{value:right},writer.Arg.Text{value:left}][..])
+    } else if node.kind == kinds.ND_DIV() { machine.division(c,out,operand,false) }
+    else if node.kind == kinds.ND_MOD() { machine.division(c,out,operand,true) }
+    else if node.kind == kinds.ND_SHL() or node.kind == kinds.ND_SHR() {
+        if c.types[operand].size < 4 { writer.integer(c,out,"    and ${}, %ecx\n",c.types[operand].size*8-1) }
+        instruction := "shr"
+        if c.types[operand].signed_integer { instruction = "sar" }
+        if node.kind == kinds.ND_SHL() { instruction = "sal" }
+        writer.two_texts(c,out,"    {} %cl, %{}\n",instruction,left)
+    } else {
+        condition := comparison_condition(node.kind,c.types[operand].signed_integer)
+        writer.append(c,out,"    cmp %rcx, %rax\n")
+        writer.text(c,out,"    set{} %al\n",condition)
+        writer.append(c,out,"    movzbl %al, %eax\n")
+    }
+    machine.normalize(c,out,node.type)
+}
+
+pub fn gen(c: *model.Context, out: *writer.Buffer, node: *model.Node) {
+    parsebase.enter(c,node.span)
+    defer parsebase.leave(c)
+    kind := node.kind
+    if kind == kinds.ND_DEFER() { return }
+    if value(c,out,node) { return }
+    if kind == kinds.ND_CALL() { call(c,out,node)
+        return }
+    if kind == kinds.ND_RETURN() { returned(c,out,node)
+        return }
+    if kind == kinds.ND_BLOCK() { block(c,out,node)
+        return }
+    if kind == kinds.ND_IF() { if_value(c,out,node)
+        return }
+    if kind == kinds.ND_SWITCH() { switch_value(c,out,node)
+        return }
+    if kind == kinds.ND_WHILE() { while_value(c,out,node)
+        return }
+    if kind == kinds.ND_BREAK() or kind == kinds.ND_CONTINUE() {
+        cleanups(c,out,node.cleanup)
+        depths := c.loop_depths.!
+        labels := c.loop_labels.!
+        discarded := c.expression_depth-depths[node.slot]
+        if discarded != 0 { writer.integer(c,out,"    add ${}, %rsp\n",discarded*8) }
+        target := "step"
+        if kind == kinds.ND_BREAK() { target = "endloop" }
+        writer.text_integer(c,out,"    jmp .L{}{}\n",target,labels[node.slot])
+        return
+    }
+    if kind == kinds.ND_NEG() or kind == kinds.ND_NOT() or kind == kinds.ND_LOGNOT() {
+        gen(c,out,node.lhs.!)
+        if kind == kinds.ND_NEG() {
+            if types.floating(c,node.type) {
+                bit := 63
+                if node.type == kinds.TY_F32() { bit = 31 }
+                writer.integer(c,out,"    btc ${}, %rax\n",bit)
+            } else { writer.append(c,out,"    neg %rax\n") }
+            machine.normalize(c,out,node.type)
+        } else if kind == kinds.ND_NOT() {
+            writer.append(c,out,"    not %rax\n")
+            machine.normalize(c,out,node.type)
+        } else { writer.append(c,out,"    xor $1, %eax\n") }
+        return
+    }
+    if kind == kinds.ND_LOGAND() or kind == kinds.ND_LOGOR() { logical(c,out,node)
+        return }
+    gen(c,out,node.lhs.!)
+    machine.push(c,out)
+    gen(c,out,node.rhs.!)
+    writer.append(c,out,"    mov %rax, %rcx\n    pop %rax\n")
+    c.expression_depth -= 1
+    binary(c,out,node)
+}
+
+fn register_parameters(c: *model.Context, out: *writer.Buffer, function: *model.Function) {
+    current := function.parameters
+    while current != nothing {
+        parameter := current.!
+        if parameter.register_index >= 0 {
+            index := parameter.registers[0]
+            offset := -parameter.slot
+            size := c.types[parameter.type].size
+            if not types.aggregate(c,parameter.type) and not types.floating(c,parameter.type) {
+                register := machine.argument_register(index)
+                if size == 1 { register = machine.byte_register(index) }
+                if size == 2 { register = machine.word_register(index) }
+                if size == 8 { register = machine.wide_register(index) }
+                writer.text_integer(c,out,"    mov %{}, {}(%rbp)\n",register,offset)
+            } else {
+                chunk := 0
+                while chunk < size {
+                    index = parameter.registers[chunk/8]
+                    if index >= 0 {
+                        count := size-chunk
+                        if count > 8 { count = 8 }
+                        register := "r10"
+                        if index < 6 { register = machine.wide_register(index) }
+                        if index >= 6 { writer.integer(c,out,"    movq %xmm{}, %r10\n",index-6) }
+                        machine.store_chunk(c,out,"rbp",offset+chunk,count,register)
+                    }
+                    chunk += 8
+                }
+            }
+        }
+        current = parameter.next
+    }
+}
+
+fn stack_parameters(c: *model.Context, out: *writer.Buffer, function: *model.Function) {
+    current := function.parameters
+    while current != nothing {
+        parameter := current.!
+        if parameter.register_index < 0 {
+            source := 16+parameter.stack_offset
+            if types.aggregate(c,parameter.type) { writer.integer(c,out,"    lea {}(%rbp), %rax\n",source) }
+            else { writer.integer(c,out,"    mov {}(%rbp), %rax\n",source) }
+            writer.integer(c,out,"    lea {}(%rbp), %rdi\n",-parameter.slot)
+            machine.store(c,out,parameter.type)
+        }
+        current = parameter.next
+    }
+}
+
+fn function(c: *model.Context, out: *writer.Buffer, item: *model.Function) {
+    if item.exported {
+        writer.two_texts(c,out,"    .globl {}\n    .type {}, @function\n",item.name.!.text.!,item.name.!.text.!)
+        writer.text_integer(c,out,"    .set {}, .Lfunction{}\n",item.name.!.text.!,item.identifier)
+    }
+    bytes := (item.frame_slots+15) & ~15
+    writer.integer(c,out,".Lfunction{}:\n    push %rbp\n    mov %rsp, %rbp\n",item.identifier)
+    if bytes != 0 { writer.integer(c,out,"    sub ${}, %rsp\n",bytes) }
+    if abi.memory_return(c,item.result) { writer.integer(c,out,"    mov %rdi, {}(%rbp)\n",-item.return_slot) }
+    register_parameters(c,out,item)
+    stack_parameters(c,out,item)
+    c.expression_depth = 0
+    gen(c,out,item.body.!)
+    writer.integer(c,out,".Lreturn{}:\n",item.identifier)
+    if item.result == kinds.TY_VOID() { writer.append(c,out,"    mov $0, %eax\n") }
+    writer.append(c,out,"    leave\n    ret\n")
+}
+
+fn entry(c: *model.Context, out: *writer.Buffer, main_function: ?*model.Function) {
+    if c.library_mode { return }
+    main := main_function.!
+    if c.c_runtime {
+        writer.append(c,out,"# link: libc\n")
+        if main.exported { return }
+        writer.append(c,out,"    .globl main\n    .type main, @function\nmain:\n")
+        writer.append(c,out,"    push %rbp\n    mov %rsp, %rbp\n")
+        writer.integer(c,out,"    call .Lfunction{}\n    pop %rbp\n    ret\n",main.identifier)
+    } else {
+        writer.append(c,out,"    .globl _start\n_start:\n    and $-16, %rsp\n")
+        writer.integer(c,out,"    call .Lfunction{}\n",main.identifier)
+        writer.append(c,out,"    mov %eax, %edi\n    mov $60, %eax\n    syscall\n")
+    }
+}
+
+fn functions(c: *model.Context, out: *writer.Buffer) {
+    main_function: ?*model.Function
+    current := c.functions
+    while current != nothing {
+        item := current.!
+        if not item.external {
+            function(c,out,item)
+            if parsebase.is_main(c,item) { main_function = current }
+        }
+        current = item.next
+    }
+    entry(c,out,main_function)
+    writer.append(c,out,"    .section .note.GNU-stack,\"\",@progbits\n")
+}
+
+fn string_data(c: *model.Context, out: *writer.Buffer) {
+    if c.string_literals == nothing { return }
+    writer.append(c,out,"    .data\n")
+    current := c.string_literals
+    while current != nothing {
+        literal := current.!
+        writer.integer(c,out,".Lstring{}:\n",i32(literal.value))
+        for byte in literal.literal.!.text.! { writer.integer(c,out,"    .byte {}\n",i32(byte)) }
+        if literal.literal.!.value == 0 { writer.append(c,out,"    .byte 0\n") }
+        current = literal.literal_next
+    }
+}
+
+struct Integers { pointer: *i32, length: u64 }
+
+fn loop_storage(c: *model.Context) -> []i32 {
+    length := c.next_loop
+    allocation := arena.alloc(c.lex.allocator.!,u64(length)*4,4)
+    if allocation == nothing { diagnostic.fatal("out of memory") }
+    descriptor := Integers{pointer:*i32(allocation.!),length:u64(length)}
+    values := (*[]i32(&descriptor)).*
+    for index in 0..length { values[index] = 0 }
+    return values
+}
+
+pub fn program(c: *model.Context, out: *writer.Buffer, root: ?*model.Node) {
+    c.loop_labels = ?[]i32(loop_storage(c))
+    c.loop_depths = ?[]i32(loop_storage(c))
+    writer.append(c,out,"    .text\n")
+    if c.declaration_mode or c.library_mode {
+        functions(c,out)
+        string_data(c,out)
+        return
+    }
+    writer.append(c,out,"    .globl _start\n")
+    writer.append(c,out,"_start:\n")
+    writer.append(c,out,"    push %rbp\n")
+    writer.append(c,out,"    mov %rsp, %rbp\n")
+    bytes := (c.peak_bytes+15) & ~15
+    if bytes > 0 { writer.integer(c,out,"    sub ${}, %rsp\n",bytes) }
+    if root == nothing { writer.append(c,out,"    mov $0, %eax\n") }
+    else {
+        current := root
+        while current != nothing { gen(c,out,current.!)
+            current = current.!.next }
+    }
+    writer.append(c,out,"    mov %eax, %edi\n")
+    writer.append(c,out,"    mov $60, %rax\n")
+    writer.append(c,out,"    syscall\n")
+    writer.append(c,out,"    .section .note.GNU-stack,\"\",@progbits\n")
+    string_data(c,out)
+}

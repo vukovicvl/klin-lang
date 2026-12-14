@@ -1,0 +1,4 @@
+// error: optional value must be checked before indexing
+fn main() -> i32 { maybe := ?[2]i32([1, 2])
+    return maybe[0]
+}

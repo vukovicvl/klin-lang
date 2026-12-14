@@ -1,0 +1,10 @@
+// expect: 7
+module conditional
+if @os == .linux {
+    pub struct Point { x: i32 }
+} else {
+    pub struct Point { y: bool }
+}
+fn main() -> i32 { point := Point{x: 7}
+    return point.x
+}

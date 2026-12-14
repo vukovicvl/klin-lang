@@ -1,0 +1,23 @@
+{
+    "name": "klin-language",
+    "displayName": "Klin",
+    "description": "Syntax highlighting and bracket matching for Klin source files.",
+    "version": "0.1.0",
+    "publisher": "vladimir-vukovic",
+    "license": "MIT",
+    "engines": { "vscode": "^1.75.0" },
+    "categories": ["Programming Languages"],
+    "contributes": {
+        "languages": [{
+            "id": "klin",
+            "aliases": ["Klin", "klin"],
+            "extensions": [".kln"],
+            "configuration": "./language-configuration.json"
+        }],
+        "grammars": [{
+            "language": "klin",
+            "scopeName": "source.klin",
+            "path": "./syntaxes/klin.tmLanguage.json"
+        }]
+    }
+}

@@ -1,0 +1,6 @@
+// expect: 7
+union Failure { Missing: void }
+fn work() -> [2]i32!Failure { return [2]i32!Failure(Failure.Missing{}) }
+fn main() -> i32 { values := work() else return 7
+    return values[0]
+}

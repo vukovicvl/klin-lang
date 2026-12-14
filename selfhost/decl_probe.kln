@@ -1,0 +1,126 @@
+import selfhost.model
+import selfhost.types
+import selfhost.kinds
+import selfhost.lexer
+import selfhost.declaration
+import selfhost.abi
+import selfhost.diagnostic
+import std.arena
+import std.io
+import std.fmt
+
+fn number(a: *arena.Arena, value: i32) {
+    text := fmt.signed(a,i64(value)) orelse "?"
+    io.print(text) else return
+    io.print(",") else return
+}
+
+fn name(token: ?*model.Token) {
+    if value := token { io.print(value.text.!) else return }
+    io.print(",") else return
+}
+
+fn members(c: *model.Context, a: *arena.Arena, type: i32) {
+    current_field := c.types[type].fields
+    while current_field != nothing {
+        item := current_field.!
+        io.print("F:") else return
+        name(item.name)
+        number(a,item.type)
+        number(a,item.offset)
+        io.print("\n") else return
+        current_field = item.next
+    }
+    current_variant := c.types[type].variants
+    while current_variant != nothing {
+        item := current_variant.!
+        io.print("V:") else return
+        name(item.name)
+        number(a,item.type)
+        number(a,item.tag)
+        io.print("\n") else return
+        current_variant = item.next
+    }
+}
+
+fn dump_types(c: *model.Context, a: *arena.Arena) {
+    for index in 0..c.type_count {
+        info := &c.types[index]
+        io.print("T:") else return
+        number(a,index)
+        number(a,info.kind)
+        number(a,info.size)
+        number(a,info.alignment)
+        number(a,i32(info.zeroable))
+        number(a,i32(info.signed_integer))
+        number(a,info.state)
+        number(a,info.element)
+        number(a,info.length)
+        number(a,info.variant_count)
+        number(a,info.payload_offset)
+        number(a,info.tag_type)
+        number(a,i32(info.optional))
+        number(a,info.error_type)
+        number(a,i32(info.visible))
+        number(a,info.body_start)
+        name(info.name)
+        io.print("\n") else return
+        members(c,a,index)
+    }
+}
+
+fn dump_functions(c: *model.Context, a: *arena.Arena) {
+    current := c.functions
+    while current != nothing {
+        function := current.!
+        io.print("FN:") else return
+        name(function.name)
+        number(a,function.result)
+        number(a,function.parameter_count)
+        number(a,function.body_start)
+        number(a,function.identifier)
+        number(a,i32(function.external))
+        number(a,i32(function.exported))
+        number(a,i32(function.visible))
+        number(a,function.stack_bytes)
+        io.print("\n") else return
+        parameter := function.parameters
+        while parameter != nothing {
+            item := parameter.!
+            name(item.name)
+            number(a,item.type)
+            number(a,item.register_index)
+            number(a,item.registers[0])
+            number(a,item.registers[1])
+            number(a,item.stack_offset)
+            io.print("\n") else return
+            parameter = item.next
+        }
+        current = function.next
+    }
+}
+
+fn run(c: *model.Context, a: *arena.Arena) -> void!io.Error {
+    source := try io.read_all(a,0,2147483647)
+    for byte in source {
+        if byte == 0 { diagnostic.fatal("<source> contains a NUL byte (not a text source file?)") }
+    }
+    lexer.lex(&c.lex,source,"<source>")
+    declaration.collect_types(c)
+    declaration.collect_functions(c)
+    current := c.functions
+    while current != nothing { abi.assign_parameters(c,current.!)
+        current = current.!.next }
+    dump_types(c,a)
+    dump_functions(c,a)
+    return ok()
+}
+
+fn main() -> i32 {
+    a := arena.Arena{}
+    defer arena.release(&a)
+    c := model.Context{}
+    types.init(&c,&a)
+    run(&c,&a) else return 1
+    return 0
+}

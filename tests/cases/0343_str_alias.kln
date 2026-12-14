@@ -1,0 +1,8 @@
+// expect: 65
+fn first(text: str) -> u8 { return text[0] }
+fn main() -> i32 {
+    bytes := ['A', 'B']
+    text: str = bytes[..]
+    raw: []u8 = text
+    return i32(first(raw))
+}

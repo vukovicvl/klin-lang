@@ -1,0 +1,4 @@
+// error: optional payload type mismatch
+fn main() -> i32 { maybe := ?i32(7i64)
+    return 0
+}

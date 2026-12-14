@@ -1,0 +1,85 @@
+module selfhost.lexbase
+import selfhost.model
+import selfhost.kinds
+import selfhost.diagnostic
+import std.arena
+
+extern "c" fn memcpy(destination: *void, source: *void, size: u64) -> ?*void
+
+struct TokenSlice { pointer: *model.Token, length: u64 }
+
+// Ordinary pointer casts expose the declared C layout; no sizeof builtin is needed.
+fn token_size() -> u64 {
+    pair: [2]model.Token
+    first := &pair[0]
+    second := &pair[1]
+    return (*u64(&second)).* - (*u64(&first)).*
+}
+
+fn grow(s: *model.Lexer) {
+    if s.capacity > 1073741823 { diagnostic.fatal("too many tokens") }
+    capacity := s.capacity*2
+    if capacity == 0 { capacity = 4096 }
+    size := token_size()
+    allocation := arena.alloc(s.allocator.!,u64(capacity)*size,8)
+    if allocation == nothing { diagnostic.fatal("out of memory") }
+    pointer := *model.Token(allocation.!)
+    descriptor := TokenSlice{pointer:pointer,length:u64(capacity)}
+    storage := (*[]model.Token(&descriptor)).*
+    if old := s.tokens {
+        _ = memcpy(*void(pointer),*void(old.ptr),u64(s.count)*size)
+    }
+    s.tokens = ?[]model.Token(storage)
+    s.capacity = capacity
+}
+
+pub fn push(s: *model.Lexer, kind: i32, span: model.Span, text: ?str, value: i64) {
+    if s.count == s.capacity { grow(s) }
+    storage := s.tokens.!
+    token := &storage[s.count]
+    token.* = model.Token{}
+    token.kind = kind
+    token.value = value
+    token.literal_type = kinds.TY_I32()
+    token.text = text
+    token.span = span
+    token.owner = s.owner
+    token.lookup_owner = s.owner
+    s.count += 1
+}
+
+pub fn span(s: *model.Lexer, length: i32) -> model.Span {
+    return model.Span{path:s.path,source:s.source,line:s.line,
+        column:s.column,length:length,start:s.cursor}
+}
+
+pub fn fail(s: *model.Lexer, location: model.Span, message: str) {
+    diagnostic.fail(s.allocator.!,location,message)
+}
+
+pub fn byte(s: *model.Lexer, offset: i32) -> u8 {
+    source := s.source.!
+    index := s.cursor+offset
+    if index < 0 or u64(index) >= source.len { return 0 }
+    return source[index]
+}
+
+pub fn digit(character: u8) -> i32 {
+    if character >= 48 and character <= 57 { return i32(character)-48 }
+    if character >= 97 and character <= 102 { return i32(character)-87 }
+    if character >= 65 and character <= 70 { return i32(character)-55 }
+    return -1
+}
+
+pub fn ident_start(character: u8) -> bool {
+    return (character >= 65 and character <= 90) or (character >= 97 and character <= 122) or character == 95
+}
+
+pub fn ident_char(character: u8) -> bool {
+    return ident_start(character) or (character >= 48 and character <= 57)
+}
+
+pub fn advance(s: *model.Lexer, amount: i32) {
+    s.cursor += amount
+    s.column += amount
+}

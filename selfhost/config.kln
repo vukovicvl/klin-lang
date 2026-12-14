@@ -1,0 +1,71 @@
+module selfhost.config
+import selfhost.model
+import selfhost.types
+import selfhost.kinds
+import selfhost.parsebase
+
+pub fn evaluate(c: *model.Context, node: *model.Node, value: *u64, uses_config: *bool) -> bool {
+    parsebase.enter(c,node.span)
+    defer parsebase.leave(c)
+    if types.floating(c,node.type) { return false }
+    if node.kind == kinds.ND_CONFIG() or node.kind == kinds.ND_NUM() {
+        if node.kind == kinds.ND_CONFIG() { uses_config.* = true }
+        value.* = node.number
+        return true
+    }
+    if node.kind == kinds.ND_LOGNOT() {
+        left := 0u64
+        if not evaluate(c,node.lhs.!,&left,uses_config) { return false }
+        value.* = u64(left == 0)
+        return true
+    }
+    if node.kind != kinds.ND_EQ() and node.kind != kinds.ND_NE() and node.kind != kinds.ND_LOGAND() and node.kind != kinds.ND_LOGOR() { return false }
+    left := 0u64
+    right := 0u64
+    if not evaluate(c,node.lhs.!,&left,uses_config) or not evaluate(c,node.rhs.!,&right,uses_config) { return false }
+    if node.kind == kinds.ND_EQ() { value.* = u64(left == right) }
+    else if node.kind == kinds.ND_NE() { value.* = u64(left != right) }
+    else if node.kind == kinds.ND_LOGAND() { value.* = u64(left != 0 and right != 0) }
+    else { value.* = u64(left != 0 or right != 0) }
+    return true
+}
+
+pub fn condition(c: *model.Context, node: *model.Node, truth: *bool) -> bool {
+    value := 0u64
+    uses_config := false
+    if node.type != kinds.TY_BOOL() or not evaluate(c,node,&value,&uses_config) or not uses_config { return false }
+    truth.* = value != 0
+    return true
+}
+
+pub fn skip_block(c: *model.Context) {
+    _ = parsebase.expect(c,kinds.TK_LBRACE(),"'{'")
+    depth := 1
+    while depth != 0 {
+        if c.position >= c.lex.count or parsebase.peek(c).kind == kinds.TK_EOF() {
+            position := c.position
+            if position >= c.lex.count { position = c.lex.count-1 }
+            types.fail(c,parsebase.at(c,position).span,"expected '}'")
+        }
+        token := parsebase.advance(c)
+        if token.kind == kinds.TK_LBRACE() { depth += 1 }
+        else if token.kind == kinds.TK_RBRACE() { depth -= 1 }
+    }
+}
+
+pub fn skip_if(c: *model.Context) {
+    _ = parsebase.expect(c,kinds.TK_IF(),"'if'")
+    while c.position < c.lex.count and parsebase.peek(c).kind != kinds.TK_LBRACE() { _ = parsebase.advance(c) }
+    if c.position >= c.lex.count { types.fail(c,parsebase.at(c,c.lex.count-1).span,"expected '{'") }
+    skip_block(c)
+    end := c.position
+    parsebase.skip_newlines(c)
+    if parsebase.peek(c).kind != kinds.TK_ELSE() { c.position = end
+        return }
+    _ = parsebase.advance(c)
+    if parsebase.peek(c).kind == kinds.TK_IF() {
+        parsebase.enter(c,parsebase.peek(c).span)
+        skip_if(c)
+        parsebase.leave(c)
+    } else { skip_block(c) }
+}

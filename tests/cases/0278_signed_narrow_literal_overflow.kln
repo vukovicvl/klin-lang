@@ -1,0 +1,3 @@
+// error: integer literal too large
+fn main() -> i32 { value := 128i8
+return 0 }

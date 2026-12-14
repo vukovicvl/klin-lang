@@ -1,0 +1,9 @@
+// expect: 9
+union Value { Empty: void, Reference: { value: *i32 } }
+struct Layout { tag: u8, value: *i32 }
+fn main() -> i32 {
+    number := 8
+    value := Value.Reference{value: &number}
+    layout := *Layout(&value)
+    return i32(layout.tag) + layout.value.*
+}

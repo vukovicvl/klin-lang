@@ -1,0 +1,5 @@
+// expect: 255
+fn main() -> i32 { maybe := ?u8(255)
+    if value := maybe { return i32(value) }
+    return 0
+}

@@ -1,0 +1,5 @@
+// expect: 6
+struct Triple { x: i32,y: i32,z: i32 }
+fn make() -> Triple { return Triple{x:1,y:2,z:3} }
+fn main() -> i32 { value := make()
+return value.x+value.y+value.z }

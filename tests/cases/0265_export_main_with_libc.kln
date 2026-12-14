@@ -1,0 +1,3 @@
+// expect: 7
+extern "c" fn abs(value: i32) -> i32
+export fn main() -> i32 { return abs(-7) }

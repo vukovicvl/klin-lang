@@ -1,0 +1,7 @@
+module geometry.point
+
+pub struct Point { x: i32, y: i32 }
+
+fn components(value: Point) -> i32 { return value.x + value.y }
+
+pub fn sum(value: Point) -> i32 { return components(value) }

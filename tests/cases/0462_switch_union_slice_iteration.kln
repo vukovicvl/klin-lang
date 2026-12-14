@@ -1,0 +1,12 @@
+// expect: 8
+union Choice { Item: { value: i32 }, Empty: void }
+fn main() -> i32 { values := [Choice.Item{value: 3}, Choice.Empty{}, Choice.Item{value: 5}]
+    total := 0
+    for value in values[..] {
+        switch value {
+            Item item => total += item.value
+            Empty => 0
+        }
+    }
+    return total
+}

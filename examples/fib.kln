@@ -1,0 +1,8 @@
+fn fib(number: i32) -> i32 {
+    if number < 2 { return number }
+    return fib(number - 1) + fib(number - 2)
+}
+
+fn main() -> i32 {
+    return fib(10)
+}

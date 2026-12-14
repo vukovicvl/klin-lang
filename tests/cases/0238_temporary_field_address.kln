@@ -1,0 +1,5 @@
+// error: address-of requires an addressable value
+struct Point { x: i32 }
+fn make() -> Point { return Point{x:7} }
+fn main() -> i32 { pointer := &make().x
+return 0 }

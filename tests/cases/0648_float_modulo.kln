@@ -1,0 +1,2 @@
+// error: operator requires integer operands
+fn main() -> i32 { return i32(5.0 % 2.0) }

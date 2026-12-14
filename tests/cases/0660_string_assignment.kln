@@ -1,0 +1,5 @@
+// error: assignment requires an addressable value
+fn main() -> i32 {
+    "abc" = "def"
+    return 0
+}

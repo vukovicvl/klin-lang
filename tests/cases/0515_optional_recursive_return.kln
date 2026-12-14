@@ -1,0 +1,9 @@
+// expect: 7
+fn find(count: i32) -> ?i32 {
+    if count > 0 { return find(count - 1) }
+    return ?i32(7)
+}
+fn main() -> i32 {
+    if value := find(5) { return value }
+    return 0
+}

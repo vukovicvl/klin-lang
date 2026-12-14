@@ -1,0 +1,2 @@
+// error: unterminated block comment
+fn main() -> i32 { /* unfinished

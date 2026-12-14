@@ -1,0 +1,9 @@
+// expect: 7
+fn mutate(value: *f64) { value.* += 2.0 }
+fn main() -> i32 { xs: [2]f64 = [1.5,2.5]
+    xs[0] *= 4.0
+    xs[1] -= 0.5
+    mutate(&xs[0])
+    xs[0] /= 2.0
+    return i32(xs[0]+xs[1]+1.0)
+}

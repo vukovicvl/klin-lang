@@ -1,0 +1,7 @@
+// error: undeclared variable 'text'
+fn main() -> i32 {
+    if true { text := "abc"
+        for byte in text { }
+    }
+    return i32(text.len)
+}

@@ -1,0 +1,8 @@
+// expect: 7
+fn toggle(value: *bool) { value.* = not value.* }
+fn main() -> i32 { first: bool = true
+middle: bool = false
+last: bool = true
+toggle(&middle)
+if first and middle and last { return 7 }
+return 0 }

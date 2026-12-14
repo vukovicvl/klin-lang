@@ -1,0 +1,47 @@
+module selfhost.cli
+import selfhost.model
+import selfhost.loader
+import selfhost.files
+import selfhost.diagnostic
+import std.str
+
+extern "c" fn strlen(text: *u8) -> u64
+struct Arguments { pointer: *?*u8, length: u64 }
+struct Bytes { pointer: *u8, length: u64 }
+pub struct Options { input: ?str, output: ?str }
+
+pub fn argument(pointer: *u8) -> str {
+    descriptor := Bytes{pointer:pointer,length:strlen(pointer)}
+    return (*[]u8(&descriptor)).*
+}
+
+pub fn parse(c: *model.Context, argc: i32, argv: *?*u8) -> Options {
+    descriptor := Arguments{pointer:argv,length:u64(argc)}
+    arguments := (*[]?*u8(&descriptor)).*
+    result := Options{}
+    index := 1
+    while index < argc {
+        text := argument(arguments[index].!)
+        if str.equal(text,"-o") {
+            if index+1 >= argc { diagnostic.fatal("-o needs a path") }
+            index += 1
+            result.output = ?str(argument(arguments[index].!))
+        } else if str.equal(text,"-I") {
+            if index+1 >= argc { diagnostic.fatal("-I needs a path") }
+            index += 1
+            loader.add_root(c,argument(arguments[index].!))
+        } else if str.equal(text,"--lib") { c.library_mode = true }
+        else if str.equal(text,"-release") { c.release_mode = true }
+        else {
+            if previous := result.input {
+                message := files.concat(c,"multiple input files given ('",previous)
+                message = files.concat(c,files.concat(c,message,"' and '"),text)
+                diagnostic.fatal(files.concat(c,message,"')"))
+            }
+            result.input = ?str(text)
+        }
+        index += 1
+    }
+    if result.input == nothing { diagnostic.fatal("usage: klinc <file> [-I root] -o <out.s>") }
+    return result
+}

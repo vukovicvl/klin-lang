@@ -1,0 +1,6 @@
+// error: unhandled cases: has
+fn main() -> i32 { maybe: ?i32 = nothing
+    switch maybe {
+        nothing => return 0
+    }
+}

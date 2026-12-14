@@ -1,0 +1,7 @@
+// expect: 7
+fn half(x: f64) -> ?f64 { if x < 0.0 { return nothing }
+    return ?f64(x/2.0)
+}
+fn main() -> i32 { if value := half(14.0) { return i32(value) }
+    return 1
+}

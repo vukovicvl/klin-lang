@@ -1,0 +1,5 @@
+// expect: 9
+fn main() -> i32 { value := 3
+pointer := &value
+pointer.* = 9
+return value }

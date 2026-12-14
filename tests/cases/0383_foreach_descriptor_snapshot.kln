@@ -1,0 +1,10 @@
+// expect: 6
+fn main() -> i32 { first := [1, 2, 3]
+    other := [9]
+    view := first[..]
+    total := 0
+    for value in view { total += value
+        view = other[..]
+    }
+    return total
+}

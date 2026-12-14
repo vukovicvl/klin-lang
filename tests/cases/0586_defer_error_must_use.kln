@@ -1,0 +1,6 @@
+// error: deferred result must be handled
+union Failure { Missing: void }
+fn work() -> void!Failure { return ok() }
+fn main() -> i32 { defer work()
+    return 0
+}

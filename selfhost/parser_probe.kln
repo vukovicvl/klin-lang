@@ -1,0 +1,122 @@
+import selfhost.model
+import selfhost.types
+import selfhost.lexer
+import selfhost.parser
+import selfhost.diagnostic
+import std.arena
+import std.io
+import std.fmt
+
+extern "c" fn getenv(name: *u8) -> ?*u8
+
+fn signed(a: *arena.Arena, value: i64) {
+    text := fmt.signed(a,value) orelse "?"
+    io.print(text) else return
+    io.print(",") else return
+}
+
+fn unsigned(a: *arena.Arena, value: u64) {
+    text := fmt.unsigned(a,value) orelse "?"
+    io.print(text) else return
+    io.print(",") else return
+}
+
+fn bytes(text: str) {
+    hex := "0123456789abcdef"
+    for byte in text {
+        high := i32(byte >> 4)
+        low := i32(byte & 15)
+        io.print(hex[high..high+1]) else return
+        io.print(hex[low..low+1]) else return
+    }
+}
+
+fn header(a: *arena.Arena, node: *model.Node) {
+    io.print("N:") else return
+    signed(a,i64(node.kind))
+    signed(a,i64(node.type))
+    signed(a,node.value)
+    unsigned(a,node.number)
+    signed(a,i64(node.slot))
+    signed(a,i64(node.span.line))
+    signed(a,i64(node.span.column))
+    signed(a,i64(node.span.length))
+    if function := node.function { signed(a,i64(function.identifier)) }
+    else { signed(a,-1) }
+    if field := node.member { signed(a,i64(field.type))
+        signed(a,i64(field.offset)) }
+    else { signed(a,-1)
+        signed(a,-1) }
+    if variant := node.variant { signed(a,i64(variant.type))
+        signed(a,i64(variant.tag)) }
+    else { signed(a,-1)
+        signed(a,-1) }
+    if literal := node.literal_next { signed(a,literal.value) }
+    else { signed(a,-1) }
+    io.print("\nB:") else return
+    if literal := node.literal { bytes(literal.text.!) }
+    io.print("\n") else return
+}
+
+fn dump(a: *arena.Arena, item: ?*model.Node) {
+    if item == nothing { io.print("Z\n") else return
+        return }
+    node := item.!
+    header(a,node)
+    dump(a,node.lhs)
+    dump(a,node.rhs)
+    dump(a,node.alternative)
+    dump(a,node.next)
+    io.print("C\n") else return
+    current := node.cleanup
+    while current != nothing { dump(a,current.!.call)
+        current = current.!.next }
+    io.print("E\n") else return
+}
+
+fn run(c: *model.Context, a: *arena.Arena) -> void!io.Error {
+    source := try io.read_all(a,0,2147483647)
+    for byte in source {
+        if byte == 0 { diagnostic.fatal("<source> contains a NUL byte (not a text source file?)") }
+    }
+    lexer.lex(&c.lex,source,"<source>")
+    root := parser.program(c)
+    io.print("S:") else return void!io.Error(io.Error.System{code:5})
+    signed(a,i64(c.declaration_mode))
+    signed(a,i64(c.c_runtime))
+    signed(a,i64(c.type_count))
+    signed(a,i64(c.peak_bytes))
+    signed(a,i64(c.frame_used))
+    signed(a,i64(c.symbol_count))
+    signed(a,i64(c.next_string))
+    signed(a,i64(c.next_loop))
+    io.print("\n") else return void!io.Error(io.Error.System{code:5})
+    dump(a,root)
+    current := c.functions
+    while current != nothing {
+        function := current.!
+        io.print("F:") else return void!io.Error(io.Error.System{code:5})
+        signed(a,i64(function.identifier))
+        signed(a,i64(function.result))
+        signed(a,i64(function.frame_slots))
+        signed(a,i64(function.return_slot))
+        signed(a,i64(function.stack_bytes))
+        io.print("\n") else return void!io.Error(io.Error.System{code:5})
+        dump(a,function.body)
+        current = function.next
+    }
+    return ok()
+}
+
+fn main() -> i32 {
+    a := arena.Arena{}
+    defer arena.release(&a)
+    c := model.Context{}
+    types.init(&c,&a)
+    if mode := getenv("KLIN_SELFHOST_PARSER_MODE\0".ptr) {
+        c.release_mode = mode.* == 114
+        c.library_mode = mode.* == 108
+    }
+    run(&c,&a) else return 1
+    return 0
+}

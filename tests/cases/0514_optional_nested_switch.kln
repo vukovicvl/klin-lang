@@ -1,0 +1,12 @@
+// expect: 7
+fn main() -> i32 { outer := ??i32(?i32(nothing))
+    switch outer {
+        has inner => {
+            switch inner {
+                has value => return value
+                nothing => return 7
+            }
+        }
+        nothing => return 0
+    }
+}

@@ -1,0 +1,2 @@
+// error: digit out of range for base
+fn main() -> i32 { return 0b102 }

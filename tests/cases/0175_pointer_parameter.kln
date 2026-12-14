@@ -1,0 +1,5 @@
+// expect: 7
+fn change(value: *i32) { value.* += 4 }
+fn main() -> i32 { value := 3
+change(&value)
+return value }

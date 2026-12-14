@@ -1,0 +1,5 @@
+// expect: 7
+struct Point { x: i32,y: i32 }
+fn main() -> i32 { point := Point{x:3,y:4}
+point = point
+return point.x+point.y }

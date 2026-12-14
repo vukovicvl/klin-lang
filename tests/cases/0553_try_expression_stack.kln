@@ -1,0 +1,8 @@
+// expect: 7
+union Failure { Invalid: { code: i32 } }
+fn work() -> i32!Failure { return i32!Failure(Failure.Invalid{code: 7}) }
+fn combine() -> i32!Failure { return ok(10 + try work()) }
+fn main() -> i32 { switch combine() {
+    ok value => return value
+    Invalid error => return error.code
+} }

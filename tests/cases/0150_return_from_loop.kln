@@ -1,0 +1,6 @@
+// expect: 4
+fn find() -> i32 {
+for index in 0..10 { if index == 4 { return index } }
+return -1
+}
+fn main() -> i32 { return find() }

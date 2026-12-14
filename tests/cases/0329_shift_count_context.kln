@@ -1,0 +1,6 @@
+// expect: 1
+fn shifted(value: u64) -> u64 { return value << 32 }
+fn main() -> i32 {
+    if shifted(1) == 4294967296u64 { return 1 }
+    return 0
+}

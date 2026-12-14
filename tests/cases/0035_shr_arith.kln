@@ -1,0 +1,3 @@
+// -8 >> 1 sign-preserving
+// expect: 252
+-8>>1

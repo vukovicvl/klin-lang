@@ -1,0 +1,3 @@
+// error: optional pointer must be checked
+fn main() -> i32 { optional: ?*i32 = nothing
+return optional.* }

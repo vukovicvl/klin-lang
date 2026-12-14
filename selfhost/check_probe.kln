@@ -1,0 +1,132 @@
+import selfhost.model
+import selfhost.memory
+import selfhost.types
+import selfhost.check
+import selfhost.cleanup
+import selfhost.parsebase
+import selfhost.kinds
+import std.arena
+import std.io
+import std.fmt
+
+fn number(a: *arena.Arena, value: i64) {
+    text := fmt.signed(a,value) orelse "?"
+    io.print(text) else return
+    io.print(",") else return
+}
+
+fn scopes(c: *model.Context, a: *arena.Arena, span: model.Span) {
+    first := parsebase.node(c,kinds.ND_CALL(),span)
+    first.value = 1
+    second := parsebase.node(c,kinds.ND_CALL(),span)
+    second.value = 2
+    third := parsebase.node(c,kinds.ND_CALL(),span)
+    third.value = 3
+    one := model.Cleanup{call:?*model.Node(first),next:nothing}
+    two := model.Cleanup{call:?*model.Node(second),next:?*model.Cleanup(&one)}
+    three := model.Cleanup{call:?*model.Node(third),next:nothing}
+    outer := model.Scope{parent:nothing,defers:?*model.Cleanup(&two)}
+    inner := model.Scope{parent:?*model.Scope(&outer),defers:?*model.Cleanup(&three)}
+    c.current_scope = ?*model.Scope(&inner)
+    captured := cleanup.capture(c,nothing)
+    while captured != nothing { number(a,captured.!.call.!.value)
+        captured = captured.!.next }
+    number(a,0)
+    captured = cleanup.capture(c,?*model.Scope(&outer))
+    while captured != nothing { number(a,captured.!.call.!.value)
+        captured = captured.!.next }
+    function := model.Function{}
+    function.result = kinds.TY_I64()
+    returned := parsebase.node(c,kinds.ND_RETURN(),span)
+    returned.function = ?*model.Function(&function)
+    cleanup.finish_return(c,returned)
+    number(a,i64(returned.slot))
+    number(a,i64(c.frame_used))
+    number(a,i64(c.peak_bytes))
+    c.current_scope = nothing
+    io.print("\n") else return
+}
+
+fn flow(c: *model.Context, a: *arena.Arena, span: model.Span) {
+    returned := parsebase.node(c,kinds.ND_RETURN(),span)
+    broken := parsebase.node(c,kinds.ND_BREAK(),span)
+    condition := parsebase.node(c,kinds.ND_IF(),span)
+    condition.rhs = ?*model.Node(returned)
+    condition.alternative = ?*model.Node(broken)
+    number(a,i64(check.always_transfers(condition,false)))
+    number(a,i64(check.always_transfers(condition,true)))
+    condition.alternative = nothing
+    number(a,i64(check.always_transfers(condition,true)))
+    block := parsebase.node(c,kinds.ND_BLOCK(),span)
+    block.lhs = ?*model.Node(condition)
+    condition.next = ?*model.Node(returned)
+    number(a,i64(check.always_transfers(block,false)))
+    arm := parsebase.node(c,kinds.ND_CASE(),span)
+    arm.lhs = ?*model.Node(returned)
+    last := parsebase.node(c,kinds.ND_CASE(),span)
+    last.lhs = ?*model.Node(broken)
+    arm.next = ?*model.Node(last)
+    switched := parsebase.node(c,kinds.ND_SWITCH(),span)
+    switched.rhs = ?*model.Node(arm)
+    number(a,i64(check.always_transfers(switched,false)))
+    number(a,i64(check.always_transfers(switched,true)))
+    io.print("\n") else return
+}
+
+fn setup(c: *model.Context, span: model.Span) {
+    pointer := types.pointer(c,kinds.TY_I32(),span)
+    _ = types.optional_type(c,pointer,span)
+    _ = types.array(c,kinds.TY_I32(),2,span)
+    _ = types.slice(c,kinds.TY_I32(),span)
+    _ = types.optional_type(c,kinds.TY_I32(),span)
+}
+
+fn run(c: *model.Context, a: *arena.Arena) -> void!io.Error {
+    input: [4]u8
+    count := try io.read_some(0,input[..])
+    if count != 4 { return void!io.Error(io.Error.InvalidInput{}) }
+    span := model.Span{path:?str("<check>"),source:?str("x y"),line:1,column:1,length:1,start:0}
+    setup(c,span)
+    if input[2] == 253 { scopes(c,a,span)
+        flow(c,a,span)
+        return ok() }
+    lhs := parsebase.node(c,kinds.ND_VAR(),span)
+    lhs.type = i32(input[0])
+    lhs.slot = 11
+    span.start = 2
+    span.column = 3
+    rhs := parsebase.node(c,kinds.ND_VAR(),span)
+    rhs.type = i32(input[1])
+    rhs.slot = 22
+    if (input[3] & 1) != 0 { lhs.kind = kinds.ND_NOTHING() }
+    if (input[3] & 2) != 0 { rhs.kind = kinds.ND_NOTHING() }
+    if (input[3] & 4) != 0 { lhs.kind = kinds.ND_NUM() }
+    node := lhs
+    if input[2] == 254 { node = check.store(c,lhs,rhs,lhs.span) }
+    else { node = check.binary(c,i32(input[2]),lhs,rhs) }
+    number(a,i64(node.kind))
+    number(a,i64(node.type))
+    number(a,i64(node.slot))
+    number(a,node.value)
+    number(a,i64(node.span.column))
+    number(a,i64(node.span.length))
+    if value := node.lhs { number(a,i64(value.kind))
+        number(a,i64(value.slot)) }
+    else { number(a,-1)
+        number(a,-1) }
+    if value := node.rhs { number(a,i64(value.kind))
+        number(a,i64(value.slot)) }
+    else { number(a,-1)
+        number(a,-1) }
+    io.print("\n") else return void!io.Error(io.Error.System{code:5})
+    return ok()
+}
+
+fn main() -> i32 {
+    a := arena.Arena{}
+    defer arena.release(&a)
+    c := model.Context{}
+    types.init(&c,&a)
+    run(&c,&a) else return 1
+    return 0
+}

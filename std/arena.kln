@@ -1,0 +1,67 @@
+module std.arena
+
+extern "c" fn malloc(size: u64) -> ?*void
+extern "c" fn free(pointer: ?*void)
+
+struct Block { next: ?*Block, used: u64, capacity: u64 }
+struct Bytes { pointer: *u8, length: u64 }
+
+pub struct Arena { head: ?*Block, block_size: u64 }
+
+fn view(pointer: *u8, length: u64) -> []u8 {
+    descriptor := Bytes{pointer:pointer,length:length}
+    return (*[]u8(&descriptor)).*
+}
+
+fn new_block(a: *Arena, size: u64) -> ?*Block {
+    capacity := a.block_size
+    if capacity == 0 { capacity = 4096 }
+    if capacity < size { capacity = size }
+    if capacity > 18446744073709551583u64 { return nothing }
+    if memory := malloc(32+capacity) {
+        block := *Block(memory)
+        block.* = Block{next:a.head,used:0,capacity:capacity}
+        a.head = ?*Block(block)
+        return ?*Block(block)
+    }
+    return nothing
+}
+
+// malloc aligns to 16 bytes on this target; the data starts after a 32-byte header.
+pub fn alloc(a: *Arena, size: u64, alignment: u64) -> ?*void {
+    if alignment == 0 or alignment > 16 or (alignment & (alignment-1)) != 0 {
+        return nothing
+    }
+    amount := size
+    if amount == 0 { amount = 1 }
+    if amount > 18446744073709551583u64 { return nothing }
+    if block := a.head {
+        offset := (block.used+alignment-1) & ~(alignment-1)
+        if offset <= block.capacity and amount <= block.capacity-offset {
+            block.used = offset+amount
+            data := view(*u8(block),32+block.capacity)
+            return ?*void(*void(data[32u64+offset..].ptr))
+        }
+    }
+    if block := new_block(a,amount) {
+        block.used = amount
+        data := view(*u8(block),32+block.capacity)
+        return ?*void(*void(data[32..].ptr))
+    }
+    return nothing
+}
+
+pub fn bytes(a: *Arena, size: u64) -> ?[]u8 {
+    if memory := alloc(a,size,1) { return ?[]u8(view(*u8(memory),size)) }
+    return nothing
+}
+
+pub fn release(a: *Arena) {
+    current := a.head
+    a.head = nothing
+    while current != nothing {
+        block := current.!
+        current = block.next
+        free(?*void(*void(block)))
+    }
+}

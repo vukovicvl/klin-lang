@@ -1,0 +1,6 @@
+// error: error result must be used
+union Failure { Missing: void }
+fn work() -> void!Failure { return ok() }
+fn main() -> i32 { work()
+    return 0
+}

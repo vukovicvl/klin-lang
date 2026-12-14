@@ -1,0 +1,7 @@
+// expect: 1
+fn main() -> i32 { first: i8 = 127
+second: u8 = 255
+first += 1i8
+second += 1u8
+if first == -128i8 and second == 0u8 { return 1 }
+return 0 }

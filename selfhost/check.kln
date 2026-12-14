@@ -1,0 +1,170 @@
+module selfhost.check
+import selfhost.model
+import selfhost.parsebase
+import selfhost.lexnumber
+import selfhost.kinds
+import selfhost.types
+
+pub fn expected_payload(c: *model.Context) -> i32 {
+    type := c.expected_literal
+    if type >= 0 and (types.optional(c,type) or types.error_result(c,type)) { return c.types[type].element }
+    return type
+}
+
+pub fn number_type(c: *model.Context, token: *model.Token) -> i32 {
+    expected := expected_payload(c)
+    if not token.suffixed and expected >= 0 {
+        if token.kind == kinds.TK_FLOAT() and types.floating(c,expected) { return expected }
+        if token.kind != kinds.TK_FLOAT() and types.integer(c,expected) { return expected }
+    }
+    return token.literal_type
+}
+
+pub fn number(c: *model.Context, token: *model.Token) -> *model.Node {
+    type := number_type(c,token)
+    if types.integer(c,type) and token.number > types.integer_limit(c,type,false) {
+        types.fail(c,token.span,"integer literal too large")
+    }
+    node := parsebase.node(c,kinds.ND_NUM(),token.span)
+    node.type = type
+    node.number = token.number
+    if type != token.literal_type and types.floating(c,type) {
+        node.number = lexnumber.floating(&c.lex,token.span.start,token.span.start+token.span.length,type,token.span)
+    }
+    return node
+}
+
+pub fn lvalue(c: *model.Context, node: *model.Node) -> bool {
+    while node.kind == kinds.ND_FIELD() or node.kind == kinds.ND_INDEX() {
+        if node.kind == kinds.ND_INDEX() and c.types[node.lhs.!.type].kind == kinds.TYPE_SLICE() { return true }
+        node = node.lhs.!
+    }
+    return node.kind == kinds.ND_VAR() or node.kind == kinds.ND_DEREF()
+}
+
+pub fn store(c: *model.Context, target: *model.Node, value: *model.Node, span: model.Span) -> *model.Node {
+    if not lvalue(c,target) { types.fail(c,span,"assignment requires an addressable value") }
+    if value.type == kinds.TY_VOID() { types.fail(c,span,"cannot assign void") }
+    if target.type != value.type { types.fail(c,span,"cannot assign a value of a different type") }
+    node := parsebase.node(c,kinds.ND_ASSIGN(),span)
+    node.lhs = ?*model.Node(target)
+    node.rhs = ?*model.Node(value)
+    node.type = value.type
+    return node
+}
+
+pub fn assignment(c: *model.Context, slot: i32, value: *model.Node, span: model.Span) -> *model.Node {
+    return store(c,parsebase.variable(c,slot,span),value,span)
+}
+
+pub fn require(c: *model.Context, node: *model.Node, type: i32) {
+    if node.type != type {
+        if type == kinds.TY_BOOL() { types.fail(c,node.span,"operator requires bool operands") }
+        types.fail(c,node.span,"operator requires i32 operands")
+    }
+}
+
+pub fn require_integer(c: *model.Context, node: *model.Node) {
+    if not types.integer(c,node.type) { types.fail(c,node.span,"operator requires i32 or other integer operands") }
+}
+
+pub fn tagged(c: *model.Context, type: i32, tag: i32, operand: ?*model.Node, span: model.Span) -> *model.Node {
+    node := parsebase.node(c,kinds.ND_TAGGED(),span)
+    node.type = type
+    node.slot = parsebase.reserve(c,type,span)
+    node.value = i64(tag)
+    node.lhs = operand
+    return node
+}
+
+pub fn optional_cast(c: *model.Context, type: i32, operand: *model.Node, span: model.Span) -> *model.Node {
+    if operand.type == type { return operand }
+    if operand.type != c.types[type].element { types.fail(c,span,"optional payload type mismatch") }
+    return tagged(c,type,1,?*model.Node(operand),span)
+}
+
+pub fn error_conversion(c: *model.Context, type: i32, operand: *model.Node, span: model.Span) -> *model.Node {
+    node := parsebase.node(c,kinds.ND_ERROR_CAST(),span)
+    node.type = type
+    node.lhs = ?*model.Node(operand)
+    node.slot = parsebase.reserve(c,type,span)
+    node.value = -1
+    if types.error_result(c,type) {
+        node.value = 1
+        if types.error_result(c,operand.type) { node.value = 0 }
+    }
+    return node
+}
+
+pub fn result_cast(c: *model.Context, type: i32, operand: *model.Node, span: model.Span) -> *model.Node {
+    if operand.type == type { return operand }
+    if operand.type == c.types[type].error_type { return error_conversion(c,type,operand,span) }
+    if operand.type != c.types[type].element { types.fail(c,span,"result payload or error type mismatch") }
+    return tagged(c,type,0,?*model.Node(operand),span)
+}
+
+pub fn binary(c: *model.Context, kind: i32, lhs: *model.Node, rhs: *model.Node) -> *model.Node {
+    if lhs.type == kinds.TY_VOID() or rhs.type == kinds.TY_VOID() { types.fail(c,lhs.span,"void value cannot be used in an expression") }
+    result := kinds.TY_I32()
+    if kind == kinds.ND_EQ() or kind == kinds.ND_NE() {
+        if c.types[lhs.type].optional and lhs.type == rhs.type and (lhs.kind == kinds.ND_NOTHING() or rhs.kind == kinds.ND_NOTHING()) {
+            node := parsebase.node(c,kinds.ND_OPTIONAL_TEST(),lhs.span)
+            node.lhs = ?*model.Node(lhs)
+            if lhs.kind == kinds.ND_NOTHING() { node.lhs = ?*model.Node(rhs) }
+            node.type = kinds.TY_BOOL()
+            node.value = i64(kind)
+            return node
+        }
+        if types.aggregate(c,lhs.type) { types.fail(c,lhs.span,"equality requires scalar operands") }
+        if lhs.type != rhs.type { types.fail(c,rhs.span,"equality operands must have the same type") }
+        result = kinds.TY_BOOL()
+    } else if kind == kinds.ND_LOGAND() or kind == kinds.ND_LOGOR() {
+        require(c,lhs,kinds.TY_BOOL())
+        require(c,rhs,kinds.TY_BOOL())
+        result = kinds.TY_BOOL()
+    } else if types.floating(c,lhs.type) {
+        if lhs.type != rhs.type { types.fail(c,rhs.span,"float operands must have the same type") }
+        if kind != kinds.ND_ADD() and kind != kinds.ND_SUB() and kind != kinds.ND_MUL() and kind != kinds.ND_DIV() and not (kind >= kinds.ND_LT() and kind <= kinds.ND_GE()) {
+            types.fail(c,lhs.span,"operator requires integer operands")
+        }
+        result = lhs.type
+        if kind >= kinds.ND_LT() and kind <= kinds.ND_GE() { result = kinds.TY_BOOL() }
+    } else {
+        require_integer(c,lhs)
+        require_integer(c,rhs)
+        if kind == kinds.ND_SHL() or kind == kinds.ND_SHR() { require(c,rhs,kinds.TY_I32()) }
+        else if lhs.type != rhs.type { types.fail(c,rhs.span,"integer operands must have the same type") }
+        result = lhs.type
+        if kind >= kinds.ND_LT() and kind <= kinds.ND_GE() { result = kinds.TY_BOOL() }
+    }
+    node := parsebase.node(c,kind,parsebase.span_join(lhs.span,rhs.span))
+    node.lhs = ?*model.Node(lhs)
+    node.rhs = ?*model.Node(rhs)
+    node.type = result
+    return node
+}
+
+pub fn always_transfers(node: *model.Node, loop_jumps: bool) -> bool {
+    if node.kind == kinds.ND_RETURN() or (loop_jumps and (node.kind == kinds.ND_BREAK() or node.kind == kinds.ND_CONTINUE())) { return true }
+    if node.kind == kinds.ND_IF() {
+        return node.alternative != nothing and always_transfers(node.rhs.!,loop_jumps) and always_transfers(node.alternative.!,loop_jumps)
+    }
+    if node.kind == kinds.ND_SWITCH() {
+        current := node.rhs
+        while current != nothing {
+            arm := current.!
+            if not always_transfers(arm.lhs.!,loop_jumps) { return false }
+            current = arm.next
+        }
+        return true
+    }
+    if node.kind == kinds.ND_BLOCK() {
+        current := node.lhs
+        while current != nothing {
+            statement := current.!
+            if always_transfers(statement,loop_jumps) { return true }
+            current = statement.next
+        }
+    }
+    return false
+}

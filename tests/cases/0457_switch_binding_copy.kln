@@ -1,0 +1,12 @@
+// expect: 7
+union Choice { Item: { value: i32 }, Empty: void }
+fn main() -> i32 { value := Choice.Item{value: 7}
+    switch value {
+        Item item => item.value = 99
+        Empty => 0
+    }
+    switch value {
+        Item item => return item.value
+        Empty => return 0
+    }
+}

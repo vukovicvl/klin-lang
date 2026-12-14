@@ -1,0 +1,9 @@
+// expect: 19
+fn main() -> i32 {
+    values := [1, 2, 3, 4]
+    whole := values[..]
+    prefix := values[..2]
+    suffix := values[2..]
+    middle := values[1..3]
+    return i32(whole.len + prefix.len + suffix.len + middle.len) + prefix[1] + suffix[0] + middle[1] + 1
+}

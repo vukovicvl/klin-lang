@@ -1,0 +1,8 @@
+// error: undeclared variable 'problem'
+union Failure { Missing: void }
+fn work() -> i32!Failure { return ok(7) }
+fn main() -> i32 { value := work() else |problem| { return 1 }
+    switch problem {
+        Missing => return value
+    }
+}

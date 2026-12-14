@@ -1,0 +1,4 @@
+// error: assignment requires an addressable value
+fn main() -> i32 { values := [1,2]
+values.len = 7
+return 0 }

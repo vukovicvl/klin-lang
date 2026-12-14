@@ -1,0 +1,4 @@
+// error: unterminated string
+fn main() -> i32 { text := "hello
+    return 0
+}

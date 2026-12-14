@@ -1,0 +1,15 @@
+// expect: 9
+union Value { Add: { number: i32 }, Skip: void, Stop: void }
+fn main() -> i32 {
+    values := [Value.Add{number: 2}, Value.Skip{}, Value.Add{number: 3}, Value.Stop{}, Value.Add{number: 9}]
+    total := 0
+    for value in values[..] {
+        switch value {
+            Add item => total += item.number
+            Skip => continue
+            Stop => break
+        }
+        total += 2
+    }
+    return total
+}

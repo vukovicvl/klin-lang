@@ -1,0 +1,5 @@
+// error: optional result must be used
+fn find() -> ?i32 { return nothing }
+fn main() -> i32 { find()
+    return 0
+}

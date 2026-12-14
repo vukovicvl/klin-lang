@@ -1,0 +1,7 @@
+// error: void variant cannot bind a value
+union Choice { Empty: void }
+fn main() -> i32 { value := Choice.Empty{}
+    switch value {
+        Empty item => return 0
+    }
+}

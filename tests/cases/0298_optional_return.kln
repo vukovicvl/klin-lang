@@ -1,0 +1,5 @@
+// expect: 7
+fn find(value: *i32) -> ?*i32 { return ?*i32(value) }
+fn main() -> i32 { value := 7
+if pointer := find(&value) { return pointer.* }
+return 99 }

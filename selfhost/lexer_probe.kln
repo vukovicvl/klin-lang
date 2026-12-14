@@ -1,0 +1,53 @@
+import selfhost.model
+import selfhost.lexer
+import selfhost.diagnostic
+import std.arena
+import std.io
+import std.fmt
+
+fn field(a: *arena.Arena, value: u64) {
+    if text := fmt.unsigned(a,value) { io.print(text) else return }
+    else { diagnostic.fatal("out of memory") }
+    io.print(",") else return
+}
+
+fn token(a: *arena.Arena, item: model.Token) {
+    field(a,u64(item.kind))
+    field(a,item.number)
+    field(a,u64(item.literal_type))
+    field(a,u64(item.suffixed))
+    field(a,u64(item.value))
+    field(a,u64(item.span.line))
+    field(a,u64(item.span.column))
+    field(a,u64(item.span.length))
+    if text := item.text {
+        hex := "0123456789abcdef"
+        for byte in text {
+            high := i32(byte >> 4)
+            low := i32(byte & 15)
+            io.print(hex[high..high+1]) else return
+            io.print(hex[low..low+1]) else return
+        }
+    }
+    io.print("\n") else return
+}
+
+fn run(a: *arena.Arena) -> void!io.Error {
+    source := try io.read_all(a,0,2147483647)
+    for byte in source {
+        if byte == 0 { diagnostic.fatal("<source> contains a NUL byte (not a text source file?)") }
+    }
+    state := model.Lexer{}
+    state.allocator = ?*arena.Arena(a)
+    lexer.lex(&state,source,"<source>")
+    storage := state.tokens.!
+    for index in 0..state.count { token(a,storage[index]) }
+    return ok()
+}
+
+fn main() -> i32 {
+    a := arena.Arena{}
+    defer arena.release(&a)
+    run(&a) else return 1
+    return 0
+}

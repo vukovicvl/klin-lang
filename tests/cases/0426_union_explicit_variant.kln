@@ -1,0 +1,5 @@
+// error: union initializer requires a variant
+union Value { Empty: void }
+fn main() -> i32 { value := Value{}
+    return 0
+}

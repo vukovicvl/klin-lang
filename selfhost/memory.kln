@@ -1,0 +1,110 @@
+module selfhost.memory
+import selfhost.model
+import selfhost.diagnostic
+import std.arena
+
+pub fn allocate(c: *model.Context, size: u64) -> *void {
+    pointer := arena.alloc(c.lex.allocator.!,size,8)
+    if pointer == nothing { diagnostic.fatal("out of memory") }
+    return pointer.!
+}
+
+pub fn token(c: *model.Context) -> *model.Token {
+    pair: [2]model.Token
+    first := &pair[0]
+    second := &pair[1]
+    size := (*u64(&second)).* - (*u64(&first)).*
+    result := *model.Token(allocate(c,size))
+    result.* = model.Token{}
+    return result
+}
+
+pub fn variant(c: *model.Context) -> *model.Variant {
+    pair: [2]model.Variant
+    first := &pair[0]
+    second := &pair[1]
+    size := (*u64(&second)).* - (*u64(&first)).*
+    result := *model.Variant(allocate(c,size))
+    result.* = model.Variant{}
+    return result
+}
+
+pub fn field(c: *model.Context) -> *model.Field {
+    pair: [2]model.Field
+    first := &pair[0]
+    second := &pair[1]
+    size := (*u64(&second)).* - (*u64(&first)).*
+    result := *model.Field(allocate(c,size))
+    result.* = model.Field{}
+    return result
+}
+
+pub fn node(c: *model.Context) -> *model.Node {
+    pair: [2]model.Node
+    first := &pair[0]
+    second := &pair[1]
+    size := (*u64(&second)).* - (*u64(&first)).*
+    result := *model.Node(allocate(c,size))
+    result.* = model.Node{}
+    return result
+}
+
+pub fn parameter(c: *model.Context) -> *model.Parameter {
+    pair: [2]model.Parameter
+    first := &pair[0]
+    second := &pair[1]
+    size := (*u64(&second)).* - (*u64(&first)).*
+    result := *model.Parameter(allocate(c,size))
+    result.* = model.Parameter{}
+    return result
+}
+
+pub fn function(c: *model.Context) -> *model.Function {
+    pair: [2]model.Function
+    first := &pair[0]
+    second := &pair[1]
+    size := (*u64(&second)).* - (*u64(&first)).*
+    result := *model.Function(allocate(c,size))
+    result.* = model.Function{}
+    return result
+}
+
+pub fn cleanup(c: *model.Context) -> *model.Cleanup {
+    pair: [2]model.Cleanup
+    first := &pair[0]
+    second := &pair[1]
+    size := (*u64(&second)).* - (*u64(&first)).*
+    result := *model.Cleanup(allocate(c,size))
+    result.* = model.Cleanup{}
+    return result
+}
+
+pub fn module_record(c: *model.Context) -> *model.Module {
+    pair: [2]model.Module
+    first := &pair[0]
+    second := &pair[1]
+    size := (*u64(&second)).* - (*u64(&first)).*
+    result := *model.Module(allocate(c,size))
+    result.* = model.Module{}
+    return result
+}
+
+pub fn import_record(c: *model.Context) -> *model.Import {
+    pair: [2]model.Import
+    first := &pair[0]
+    second := &pair[1]
+    size := (*u64(&second)).* - (*u64(&first)).*
+    result := *model.Import(allocate(c,size))
+    result.* = model.Import{}
+    return result
+}
+
+pub fn search_root(c: *model.Context) -> *model.SearchRoot {
+    pair: [2]model.SearchRoot
+    first := &pair[0]
+    second := &pair[1]
+    size := (*u64(&second)).* - (*u64(&first)).*
+    result := *model.SearchRoot(allocate(c,size))
+    result.* = model.SearchRoot{}
+    return result
+}

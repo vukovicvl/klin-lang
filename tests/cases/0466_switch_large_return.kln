@@ -1,0 +1,13 @@
+// expect: 21
+union Value { Many: { values: [6]i32 }, Empty: void }
+fn make() -> Value { return Value.Many{values: [1, 2, 3, 4, 5, 6]} }
+fn main() -> i32 {
+    switch make() {
+        Many many => {
+            total := 0
+            for value in many.values[..] { total += value }
+            return total
+        }
+        Empty => return 0
+    }
+}

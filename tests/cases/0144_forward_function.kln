@@ -1,0 +1,3 @@
+// expect: 7
+fn main() -> i32 { return later(3) }
+fn later(value: i32) -> i32 { return value * 2 + 1 }

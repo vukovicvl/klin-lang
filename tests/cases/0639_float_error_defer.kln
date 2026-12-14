@@ -1,0 +1,11 @@
+// expect: 7
+union Error { Bad: void }
+fn change(value: *f64) { value.* = 99.0 }
+fn value() -> f64!Error { n := 7.0
+    defer change(&n)
+    return ok(n)
+}
+fn main() -> i32 { switch value() {
+    ok v => return i32(v)
+    Bad => return 1
+} }

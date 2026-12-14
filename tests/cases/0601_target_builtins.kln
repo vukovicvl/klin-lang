@@ -1,0 +1,5 @@
+// expect: 7
+fn main() -> i32 {
+    if @os == .linux and @arch == .x86_64 { return 7 }
+    else { return 1 }
+}

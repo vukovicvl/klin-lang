@@ -1,0 +1,40 @@
+extern "c" fn read(fd: i32, buffer: *void, count: u64) -> i64
+extern "c" fn putchar(byte: i32) -> i32
+
+struct WordCounter {
+    words: u64
+    inside_word: bool
+}
+
+fn scan(counter: *WordCounter, text: str) {
+    for byte in text {
+        space := byte == ' ' or byte == '\t' or byte == '\n' or byte == '\r' or byte == 11u8 or byte == 12u8
+        if space {
+            counter.inside_word = false
+        } else if not counter.inside_word {
+            counter.words += 1
+            counter.inside_word = true
+        }
+    }
+}
+
+fn print_count(value: u64) -> bool {
+    if value >= 10 {
+        if not print_count(value / 10) { return false }
+    }
+    return putchar(i32(value % 10) + i32('0')) >= 0
+}
+
+fn main() -> i32 {
+    counter := WordCounter{}
+    buffer: [4096]u8
+    while true {
+        count := read(0, *void(buffer.ptr), u64(buffer.len))
+        if count < 0 { return 1 }
+        if count == 0 { break }
+        scan(&counter, buffer[..count])
+    }
+    if not print_count(counter.words) { return 1 }
+    if putchar(10) < 0 { return 1 }
+    return 0
+}

@@ -1,0 +1,14 @@
+extern "c" fn malloc(size: u64) -> ?*void
+extern "c" fn free(pointer: ?*void)
+
+fn main() -> i32 {
+    memory := malloc(8)
+    if raw := memory {
+        value := *i64(raw)
+        value.* = 4294967303i64
+        result := i32(value.*)
+        free(memory)
+        return result
+    }
+    return 1
+}

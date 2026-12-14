@@ -1,0 +1,13 @@
+// expect: 6
+union Node { End: void, Item: { value: i32, next: *Node } }
+fn sum(node: *Node) -> i32 {
+    switch node.* {
+        End => return 0
+        Item item => return item.value + sum(item.next)
+    }
+}
+fn main() -> i32 { tail := Node.End{}
+    second := Node.Item{value: 4, next: &tail}
+    first := Node.Item{value: 2, next: &second}
+    return sum(&first)
+}

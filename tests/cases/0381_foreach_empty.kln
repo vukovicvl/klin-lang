@@ -1,0 +1,5 @@
+// expect: 7
+fn main() -> i32 { result := 7
+    for byte in "" { result = 1 }
+    return result
+}

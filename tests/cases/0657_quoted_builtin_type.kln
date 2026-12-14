@@ -1,0 +1,5 @@
+// error: expected a supported type
+fn main() -> i32 {
+    value: "i32" = 7
+    return value
+}

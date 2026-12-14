@@ -1,0 +1,5 @@
+// expect: 101
+fn main() -> i32 { text := "a\0b"
+    if text.len != 3u64 or text[1] != 0u8 { return 1 }
+    return i32(text[2]) + i32(text.len)
+}

@@ -1,0 +1,9 @@
+// expect: 7
+union Failure { Missing: void }
+fn work() -> void!Failure { return ok() }
+fn main() -> i32 {
+    switch work() {
+        ok => return 7
+        Missing => return 0
+    }
+}

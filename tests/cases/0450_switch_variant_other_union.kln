@@ -1,0 +1,8 @@
+// error: no such variant 'Other'
+union First { Item: void }
+union Second { Other: void }
+fn main() -> i32 { value := First.Item{}
+    switch value {
+        Other => return 0
+    }
+}

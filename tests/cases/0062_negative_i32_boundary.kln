@@ -1,0 +1,2 @@
+// error: integer literal too large
+-2147483649

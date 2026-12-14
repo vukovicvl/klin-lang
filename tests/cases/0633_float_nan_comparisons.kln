@@ -1,0 +1,10 @@
+// expect: 7
+fn main() -> i32 { zero := 0.0
+    nan := zero/zero
+    if nan == nan or nan < zero or nan <= zero or nan > zero or nan >= zero { return 1 }
+    if not (nan != nan) or not bool(nan) { return 2 }
+    small := 0.0f32/0.0f32
+    if small == small or small < small or small <= small or small > small or small >= small { return 3 }
+    if not (small != small) { return 4 }
+    return 7
+}

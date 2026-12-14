@@ -1,0 +1,6 @@
+// expect: 8
+value := 0
+if true {
+    if false { value = 3 } else { value = 8 }
+} else { value = 9 }
+value

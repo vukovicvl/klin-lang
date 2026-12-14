@@ -1,0 +1,7 @@
+// expect: 0
+fn main() -> i32 { text := "\"\\\n\r\t\'\0"
+    if text.len != 7u64 { return 1 }
+    if text[0] != '"' or text[1] != '\\' or text[2] != '\n' { return 2 }
+    if text[3] != '\r' or text[4] != '\t' or text[5] != '\'' or text[6] != '\0' { return 3 }
+    return 0
+}

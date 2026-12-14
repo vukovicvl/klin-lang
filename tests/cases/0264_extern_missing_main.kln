@@ -1,0 +1,2 @@
+// error: missing main function
+extern "c" fn abs(value: i32) -> i32

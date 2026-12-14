@@ -1,0 +1,8 @@
+// expect: 7
+fn main() -> i32 { number := 7
+    maybe := ?*i32(&number)
+    switch maybe {
+        has pointer => return pointer.*
+        nothing => return 0
+    }
+}

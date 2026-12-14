@@ -1,0 +1,5 @@
+// error: equality operands must have the same type
+fn main() -> i32 {
+    if @os == .x86_64 { return 7 }
+    return 0
+}

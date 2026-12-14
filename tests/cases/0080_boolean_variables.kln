@@ -1,0 +1,4 @@
+// expect: 1
+value := 2 < 3
+value = not value
+not value

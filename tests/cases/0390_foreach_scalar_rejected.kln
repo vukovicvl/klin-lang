@@ -1,0 +1,4 @@
+// error: iteration requires a slice or integer range
+fn main() -> i32 { for value in true { }
+    return 0
+}

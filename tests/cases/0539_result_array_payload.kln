@@ -1,0 +1,8 @@
+// expect: 21
+union Failure { Missing: void }
+fn values() -> [6]i32!Failure { return ok([1, 2, 3, 4, 5, 6]) }
+fn main() -> i32 { numbers := values() else return 1
+    total := 0
+    for number in numbers[..] { total += number }
+    return total
+}

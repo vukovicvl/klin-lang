@@ -1,0 +1,7 @@
+// expect: 17
+fn main() -> i32 {
+    values := [3, 4, 5]
+    view := values[1..]
+    view[0] += 8
+    return values[1] + view[1]
+}

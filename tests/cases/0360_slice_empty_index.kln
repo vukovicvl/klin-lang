@@ -1,0 +1,4 @@
+// signal: SIGILL
+fn main() -> i32 { values: [0]i32 = []
+    return values[..][0]
+}

@@ -1,0 +1,6 @@
+// expect: 7
+union Failure { Missing: void }
+fn find() -> i32!Failure { return ok(7) }
+fn main() -> i32 { value := find() else return 1
+    return value
+}

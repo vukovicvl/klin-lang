@@ -1,0 +1,4 @@
+// error: recursive by-value type
+union First { Item: { second: Second } }
+struct Second { first: First }
+fn main() -> i32 { return 0 }

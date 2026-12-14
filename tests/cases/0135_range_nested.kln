@@ -1,0 +1,6 @@
+// expect: 18
+sum := 0
+for outer in 0..3 {
+for inner in 0..3 { sum = sum + outer + inner }
+}
+sum

@@ -1,0 +1,6 @@
+// expect: 4
+union Failure { Missing: void }
+fn text() -> str!Failure { return ok("Klin") }
+fn main() -> i32 { value := text() else return 1
+    return i32(value.len)
+}

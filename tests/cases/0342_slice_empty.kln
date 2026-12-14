@@ -1,0 +1,7 @@
+// expect: 0
+fn main() -> i32 {
+    values: [0]i32 = []
+    view := values[..]
+    if view.len != 0u64 or view.ptr != values.ptr { return 1 }
+    return i32(view[0..0].len)
+}

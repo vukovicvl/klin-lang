@@ -1,0 +1,5 @@
+// error: type requires an initializer
+struct Reference { pointer: *i32 }
+fn main() -> i32 { maybe := ?Reference(Reference{})
+    return 0
+}

@@ -1,0 +1,6 @@
+// error: try error type does not match the function error type
+union First { Missing: void }
+union Second { Missing: void }
+fn work() -> i32!First { return ok(7) }
+fn other() -> i32!Second { return ok(try work()) }
+fn main() -> i32 { return 0 }

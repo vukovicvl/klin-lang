@@ -1,0 +1,6 @@
+// expect: 1
+struct Point { x: i32, flag: bool }
+fn main() -> i32 { point: Point
+other := Point{}
+if point.x == 0 and not point.flag and other.x == 0 { return 1 }
+return 0 }

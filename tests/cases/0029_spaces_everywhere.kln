@@ -1,0 +1,3 @@
+// whitespace ignored
+// expect: 24
+  8  *  ( 2 + 1 )  

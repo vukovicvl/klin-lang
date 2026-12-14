@@ -1,0 +1,10 @@
+// expect: 13
+union Choice { Item: void }
+fn append(count: *i32, value: i32) { count.* = count.* * 10 + value }
+fn main() -> i32 { count := 0
+    switch Choice.Item{} {
+        Item => defer append(&count, 1)
+    }
+    append(&count, 3)
+    return count
+}

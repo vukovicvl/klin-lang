@@ -1,0 +1,47 @@
+module selfhost.operators
+import selfhost.kinds
+
+pub fn binding_power(kind: i32) -> i32 {
+    if kind == kinds.TK_STAR() or kind == kinds.TK_SLASH() or kind == kinds.TK_PERCENT() { return 30 }
+    if kind == kinds.TK_PLUS() or kind == kinds.TK_MINUS() { return 20 }
+    if kind == kinds.TK_SHL() or kind == kinds.TK_SHR() { return 15 }
+    if kind == kinds.TK_AMP() or kind == kinds.TK_PIPE() or kind == kinds.TK_CARET() { return 10 }
+    if kind == kinds.TK_LT() or kind == kinds.TK_GT() or kind == kinds.TK_LE() or kind == kinds.TK_GE() { return 8 }
+    if kind == kinds.TK_EQ() or kind == kinds.TK_NE() { return 6 }
+    if kind == kinds.TK_AND() { return 4 }
+    if kind == kinds.TK_OR() { return 2 }
+    if kind == kinds.TK_ORELSE() { return 1 }
+    return 0
+}
+
+pub fn node_kind(kind: i32) -> i32 {
+    if kind == kinds.TK_PLUS() { return kinds.ND_ADD() }
+    if kind == kinds.TK_MINUS() { return kinds.ND_SUB() }
+    if kind == kinds.TK_STAR() { return kinds.ND_MUL() }
+    if kind == kinds.TK_SLASH() { return kinds.ND_DIV() }
+    if kind == kinds.TK_PERCENT() { return kinds.ND_MOD() }
+    if kind == kinds.TK_SHL() { return kinds.ND_SHL() }
+    if kind == kinds.TK_SHR() { return kinds.ND_SHR() }
+    if kind == kinds.TK_AMP() { return kinds.ND_AND() }
+    if kind == kinds.TK_PIPE() { return kinds.ND_OR() }
+    if kind == kinds.TK_CARET() { return kinds.ND_XOR() }
+    if kind == kinds.TK_LT() { return kinds.ND_LT() }
+    if kind == kinds.TK_GT() { return kinds.ND_GT() }
+    if kind == kinds.TK_LE() { return kinds.ND_LE() }
+    if kind == kinds.TK_GE() { return kinds.ND_GE() }
+    if kind == kinds.TK_EQ() { return kinds.ND_EQ() }
+    if kind == kinds.TK_NE() { return kinds.ND_NE() }
+    if kind == kinds.TK_AND() { return kinds.ND_LOGAND() }
+    if kind == kinds.TK_OR() { return kinds.ND_LOGOR() }
+    if kind == kinds.TK_ORELSE() { return kinds.ND_ORELSE() }
+    return kinds.ND_NUM()
+}
+
+pub fn assignment(kind: i32) -> bool {
+    return kind == kinds.TK_COLONEQ() or kind == kinds.TK_ASSIGN() or (kind >= kinds.TK_ADD_ASSIGN() and kind <= kinds.TK_MOD_ASSIGN())
+}
+
+pub fn assignment_kind(kind: i32) -> i32 {
+    operations: [5]i32 = [3,4,5,6,7]
+    return operations[kind-kinds.TK_ADD_ASSIGN()]
+}

@@ -1,0 +1,4 @@
+// expect: 7
+value := 1
+if true { value = 7 }
+value

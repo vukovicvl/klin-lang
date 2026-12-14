@@ -1,0 +1,4 @@
+// expect: 1
+count := 0
+for index in 2147483646..2147483647 { count = count + 1 }
+count

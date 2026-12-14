@@ -1,0 +1,5 @@
+// error: argument type mismatch
+fn take(values: []i32) { }
+fn main() -> i32 { take([1, 2])
+    return 0
+}

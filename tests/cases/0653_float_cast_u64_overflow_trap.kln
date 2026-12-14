@@ -1,0 +1,2 @@
+// signal: SIGILL
+fn main() -> i32 { return i32(u64(18446744073709551616.0)) }

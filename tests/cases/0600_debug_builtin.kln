@@ -1,0 +1,5 @@
+// expect: 7
+fn main() -> i32 {
+    if @debug { return 7 }
+    else { return 8 }
+}

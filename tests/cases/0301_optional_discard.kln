@@ -1,0 +1,4 @@
+// expect: 7
+fn find() -> ?*i32 { return nothing }
+fn main() -> i32 { _ = find()
+return 7 }

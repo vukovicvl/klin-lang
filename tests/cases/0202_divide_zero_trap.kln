@@ -1,0 +1,2 @@
+// signal: SIGFPE
+1 / 0

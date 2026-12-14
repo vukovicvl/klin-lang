@@ -1,0 +1,5 @@
+// error: missing fields in struct initializer
+union Value { Item: { first: i32, second: i32 } }
+fn main() -> i32 { value := Value.Item{first: 1}
+    return 0
+}

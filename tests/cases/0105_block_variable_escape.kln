@@ -1,0 +1,3 @@
+// error: undeclared variable 'local'
+if true { local := 7 }
+local

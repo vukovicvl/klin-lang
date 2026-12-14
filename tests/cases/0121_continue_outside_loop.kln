@@ -1,0 +1,2 @@
+// error: continue outside a loop
+continue

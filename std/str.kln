@@ -1,0 +1,59 @@
+module std.str
+import std.arena
+
+extern "c" fn memcpy(destination: *void, source: *void, size: u64) -> ?*void
+extern "c" fn memcmp(first: *void, second: *void, size: u64) -> i32
+
+pub fn equal(first: str, second: str) -> bool {
+    if first.len != second.len { return false }
+    return memcmp(*void(first.ptr),*void(second.ptr),first.len) == 0
+}
+
+pub fn compare(first: str, second: str) -> i32 {
+    length := first.len
+    if second.len < length { length = second.len }
+    result := memcmp(*void(first.ptr),*void(second.ptr),length)
+    if result < 0 { return -1 }
+    if result > 0 { return 1 }
+    if first.len < second.len { return -1 }
+    if first.len > second.len { return 1 }
+    return 0
+}
+
+pub fn starts_with(text: str, prefix: str) -> bool {
+    if prefix.len > text.len { return false }
+    return equal(text[..prefix.len],prefix)
+}
+
+pub fn ends_with(text: str, suffix: str) -> bool {
+    if suffix.len > text.len { return false }
+    return equal(text[text.len-suffix.len..],suffix)
+}
+
+pub fn clone(a: *arena.Arena, text: str) -> ?str {
+    if result := arena.bytes(a,text.len) {
+        _ = memcpy(*void(result.ptr),*void(text.ptr),text.len)
+        return ?str(result)
+    }
+    return nothing
+}
+
+pub fn concat(a: *arena.Arena, first: str, second: str) -> ?str {
+    if first.len > 18446744073709551615u64-second.len { return nothing }
+    if result := arena.bytes(a,first.len+second.len) {
+        _ = memcpy(*void(result.ptr),*void(first.ptr),first.len)
+        _ = memcpy(*void(result[first.len..].ptr),*void(second.ptr),second.len)
+        return ?str(result)
+    }
+    return nothing
+}
+
+pub fn cstr(a: *arena.Arena, text: str) -> ?*u8 {
+    if text.len == 18446744073709551615u64 { return nothing }
+    if result := arena.bytes(a,text.len+1) {
+        _ = memcpy(*void(result.ptr),*void(text.ptr),text.len)
+        result[text.len] = 0
+        return ?*u8(result.ptr)
+    }
+    return nothing
+}

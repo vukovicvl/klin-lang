@@ -1,0 +1,10 @@
+// expect: 21
+fn main() -> i32 { first := [1, 2]
+    second := [3, 4]
+    total := 0
+    for left in first[..] {
+        for right in second[..] { total += left + right }
+        for index in 0..1 { total += left }
+    }
+    return total - 2
+}

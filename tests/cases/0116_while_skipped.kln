@@ -1,0 +1,4 @@
+// expect: 7
+value := 7
+while false { value = 0 }
+value

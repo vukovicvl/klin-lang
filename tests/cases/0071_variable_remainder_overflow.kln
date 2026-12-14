@@ -1,0 +1,4 @@
+// expect: 0
+minimum := -2147483647 - 1
+divisor := -1
+minimum % divisor

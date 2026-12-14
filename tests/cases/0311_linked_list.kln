@@ -1,0 +1,13 @@
+// expect: 6
+struct Node { value: i32, next: ?*Node }
+fn sum(head: ?*Node) -> i32 { current := head
+total := 0
+while true {
+if node := current { total += node.value
+current = node.next } else { break }
+}
+return total }
+fn main() -> i32 { tail := Node{value:3,next:nothing}
+middle := Node{value:2,next:?*Node(&tail)}
+head := Node{value:1,next:?*Node(&middle)}
+return sum(?*Node(&head)) }

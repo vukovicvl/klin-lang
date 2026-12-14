@@ -1,0 +1,4 @@
+// signal: SIGILL
+fn main() -> i32 { maybe: ?i32 = nothing
+    return maybe.!
+}

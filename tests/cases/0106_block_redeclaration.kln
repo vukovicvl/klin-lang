@@ -1,0 +1,3 @@
+// error: redeclaration
+value := 1
+if true { value := 2 }

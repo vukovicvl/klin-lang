@@ -1,0 +1,8 @@
+// expect: 9
+fn main() -> i32 {
+    values := [1, 2]
+    view := values[1..]
+    if view.ptr != &values[1] { return 1 }
+    view.ptr.* = 9
+    return values[1]
+}

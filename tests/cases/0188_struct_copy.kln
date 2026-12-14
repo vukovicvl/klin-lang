@@ -1,0 +1,6 @@
+// expect: 7
+struct Point { x: i32, y: i32 }
+fn main() -> i32 { original := Point{ x: 3, y: 4 }
+copy := original
+copy.x = 99
+return original.x + original.y }

@@ -1,0 +1,3 @@
+// error: void parameter
+extern "c" fn invalid(value: void)
+fn main() -> i32 { return 0 }

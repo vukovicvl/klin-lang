@@ -1,0 +1,92 @@
+module selfhost.lextable
+import selfhost.kinds
+import std.str
+
+pub struct Operator { kind: i32, width: i32 }
+
+pub fn keyword(text: str) -> i32 {
+    if str.equal(text,"true") { return kinds.TK_TRUE() }
+    if str.equal(text,"false") { return kinds.TK_FALSE() }
+    if str.equal(text,"and") { return kinds.TK_AND() }
+    if str.equal(text,"or") { return kinds.TK_OR() }
+    if str.equal(text,"not") { return kinds.TK_NOT() }
+    if str.equal(text,"fn") { return kinds.TK_FN() }
+    if str.equal(text,"return") { return kinds.TK_RETURN() }
+    if str.equal(text,"if") { return kinds.TK_IF() }
+    if str.equal(text,"else") { return kinds.TK_ELSE() }
+    if str.equal(text,"while") { return kinds.TK_WHILE() }
+    if str.equal(text,"for") { return kinds.TK_FOR() }
+    if str.equal(text,"in") { return kinds.TK_IN() }
+    if str.equal(text,"break") { return kinds.TK_BREAK() }
+    if str.equal(text,"continue") { return kinds.TK_CONTINUE() }
+    if str.equal(text,"switch") { return kinds.TK_SWITCH() }
+    if str.equal(text,"struct") { return kinds.TK_STRUCT() }
+    if str.equal(text,"union") { return kinds.TK_UNION() }
+    if str.equal(text,"defer") { return kinds.TK_DEFER() }
+    if str.equal(text,"try") { return kinds.TK_TRY() }
+    if str.equal(text,"orelse") { return kinds.TK_ORELSE() }
+    if str.equal(text,"module") { return kinds.TK_MODULE() }
+    if str.equal(text,"import") { return kinds.TK_IMPORT() }
+    if str.equal(text,"pub") { return kinds.TK_PUB() }
+    if str.equal(text,"extern") { return kinds.TK_EXTERN() }
+    if str.equal(text,"export") { return kinds.TK_EXPORT() }
+    if str.equal(text,"nothing") { return kinds.TK_NOTHING() }
+    if str.equal(text,"ok") { return kinds.TK_OK() }
+    if str.equal(text,"void") { return kinds.TK_RESERVED() }
+    if str.equal(text,"i8") { return kinds.TK_RESERVED() }
+    if str.equal(text,"i16") { return kinds.TK_RESERVED() }
+    if str.equal(text,"i32") { return kinds.TK_RESERVED() }
+    if str.equal(text,"i64") { return kinds.TK_RESERVED() }
+    if str.equal(text,"u8") { return kinds.TK_RESERVED() }
+    if str.equal(text,"u16") { return kinds.TK_RESERVED() }
+    if str.equal(text,"u32") { return kinds.TK_RESERVED() }
+    if str.equal(text,"u64") { return kinds.TK_RESERVED() }
+    if str.equal(text,"f32") { return kinds.TK_RESERVED() }
+    if str.equal(text,"f64") { return kinds.TK_RESERVED() }
+    if str.equal(text,"bool") { return kinds.TK_RESERVED() }
+    if str.equal(text,"str") { return kinds.TK_RESERVED() }
+    return kinds.TK_IDENT()
+}
+
+pub fn operator(first: u8, second: u8) -> Operator {
+    if first == 60 and second == 60 { return Operator{kind:kinds.TK_SHL(),width:2} }
+    if first == 62 and second == 62 { return Operator{kind:kinds.TK_SHR(),width:2} }
+    if first == 58 and second == 61 { return Operator{kind:kinds.TK_COLONEQ(),width:2} }
+    if first == 46 and second == 46 { return Operator{kind:kinds.TK_RANGE(),width:2} }
+    if first == 60 and second == 61 { return Operator{kind:kinds.TK_LE(),width:2} }
+    if first == 62 and second == 61 { return Operator{kind:kinds.TK_GE(),width:2} }
+    if first == 61 and second == 61 { return Operator{kind:kinds.TK_EQ(),width:2} }
+    if first == 33 and second == 61 { return Operator{kind:kinds.TK_NE(),width:2} }
+    if first == 43 and second == 61 { return Operator{kind:kinds.TK_ADD_ASSIGN(),width:2} }
+    if first == 45 and second == 61 { return Operator{kind:kinds.TK_SUB_ASSIGN(),width:2} }
+    if first == 42 and second == 61 { return Operator{kind:kinds.TK_MUL_ASSIGN(),width:2} }
+    if first == 47 and second == 61 { return Operator{kind:kinds.TK_DIV_ASSIGN(),width:2} }
+    if first == 37 and second == 61 { return Operator{kind:kinds.TK_MOD_ASSIGN(),width:2} }
+    if first == 45 and second == 62 { return Operator{kind:kinds.TK_ARROW(),width:2} }
+    if first == 46 and second == 42 { return Operator{kind:kinds.TK_DEREF(),width:2} }
+    if first == 61 and second == 62 { return Operator{kind:kinds.TK_FAT_ARROW(),width:2} }
+    if first == 43 { return Operator{kind:kinds.TK_PLUS(),width:1} }
+    if first == 45 { return Operator{kind:kinds.TK_MINUS(),width:1} }
+    if first == 42 { return Operator{kind:kinds.TK_STAR(),width:1} }
+    if first == 47 { return Operator{kind:kinds.TK_SLASH(),width:1} }
+    if first == 37 { return Operator{kind:kinds.TK_PERCENT(),width:1} }
+    if first == 38 { return Operator{kind:kinds.TK_AMP(),width:1} }
+    if first == 124 { return Operator{kind:kinds.TK_PIPE(),width:1} }
+    if first == 94 { return Operator{kind:kinds.TK_CARET(),width:1} }
+    if first == 126 { return Operator{kind:kinds.TK_TILDE(),width:1} }
+    if first == 61 { return Operator{kind:kinds.TK_ASSIGN(),width:1} }
+    if first == 40 { return Operator{kind:kinds.TK_LPAREN(),width:1} }
+    if first == 41 { return Operator{kind:kinds.TK_RPAREN(),width:1} }
+    if first == 60 { return Operator{kind:kinds.TK_LT(),width:1} }
+    if first == 62 { return Operator{kind:kinds.TK_GT(),width:1} }
+    if first == 123 { return Operator{kind:kinds.TK_LBRACE(),width:1} }
+    if first == 125 { return Operator{kind:kinds.TK_RBRACE(),width:1} }
+    if first == 44 { return Operator{kind:kinds.TK_COMMA(),width:1} }
+    if first == 58 { return Operator{kind:kinds.TK_COLON(),width:1} }
+    if first == 46 { return Operator{kind:kinds.TK_DOT(),width:1} }
+    if first == 91 { return Operator{kind:kinds.TK_LBRACKET(),width:1} }
+    if first == 93 { return Operator{kind:kinds.TK_RBRACKET(),width:1} }
+    if first == 63 { return Operator{kind:kinds.TK_QUESTION(),width:1} }
+    if first == 33 { return Operator{kind:kinds.TK_BANG(),width:1} }
+    return Operator{kind:-1,width:0}
+}

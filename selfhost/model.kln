@@ -1,0 +1,184 @@
+module selfhost.model
+import std.arena
+
+pub struct Span {
+    path: ?str
+    source: ?str
+    line: i32
+    column: i32
+    length: i32
+    start: i32
+}
+
+pub struct Import {
+    name: ?str
+    alias: ?str
+    dependency: ?*Module
+    span: Span
+    next: ?*Import
+}
+
+pub struct Module {
+    name: ?str
+    path: ?str
+    source: ?str
+    state: i32
+    token_start: i32
+    token_end: i32
+    imports: ?*Import
+    next: ?*Module
+}
+
+pub struct Token {
+    kind: i32
+    value: i64
+    number: u64
+    literal_type: i32
+    suffixed: bool
+    text: ?str
+    span: Span
+    owner: ?*Module
+    lookup_owner: ?*Module
+}
+
+pub struct Lexer {
+    allocator: ?*arena.Arena
+    tokens: ?[]Token
+    count: i32
+    capacity: i32
+    source: ?str
+    path: ?str
+    owner: ?*Module
+    cursor: i32
+    line: i32
+    column: i32
+}
+
+pub struct TypeInfo {
+    kind: i32
+    size: i32
+    alignment: i32
+    zeroable: bool
+    signed_integer: bool
+    state: i32
+    element: i32
+    length: i32
+    name: ?*Token
+    fields: ?*Field
+    body_start: i32
+    variants: ?*Variant
+    variant_count: i32
+    payload_offset: i32
+    tag_type: i32
+    optional: bool
+    error_type: i32
+    visible: bool
+}
+
+pub struct Field {
+    name: ?*Token
+    type: i32
+    offset: i32
+    next: ?*Field
+}
+
+pub struct Variant {
+    name: ?*Token
+    type: i32
+    tag: i32
+    next: ?*Variant
+}
+
+pub struct Parameter {
+    name: ?*Token
+    type: i32
+    slot: i32
+    register_index: i32
+    registers: [2]i32
+    stack_offset: i32
+    next: ?*Parameter
+}
+
+pub struct Function {
+    name: ?*Token
+    result: i32
+    parameters: ?*Parameter
+    parameter_count: i32
+    body_start: i32
+    frame_slots: i32
+    identifier: i32
+    stack_bytes: i32
+    return_slot: i32
+    external: bool
+    exported: bool
+    visible: bool
+    body: ?*Node
+    next: ?*Function
+}
+
+pub struct Symbol {
+    name: ?str
+    span: Span
+    slot: i32
+    offset: i32
+    type: i32
+}
+
+pub struct Node {
+    kind: i32
+    type: i32
+    span: Span
+    value: i64
+    number: u64
+    slot: i32
+    lhs: ?*Node
+    rhs: ?*Node
+    next: ?*Node
+    alternative: ?*Node
+    function: ?*Function
+    member: ?*Field
+    literal: ?*Token
+    literal_next: ?*Node
+    variant: ?*Variant
+    cleanup: ?*Cleanup
+}
+
+pub struct Cleanup { call: ?*Node, next: ?*Cleanup }
+pub struct Scope { parent: ?*Scope, defers: ?*Cleanup }
+pub struct SearchRoot { path: ?str, next: ?*SearchRoot }
+
+pub struct Context {
+    lex: Lexer
+    types: [1024]TypeInfo
+    type_count: i32
+    symbols: [1024]Symbol
+    symbol_count: i32
+    frame_used: i32
+    peak_bytes: i32
+    functions: ?*Function
+    current_function: ?*Function
+    library_mode: bool
+    declaration_mode: bool
+    c_runtime: bool
+    release_mode: bool
+    current_scope: ?*Scope
+    loop_boundary: ?*Scope
+    string_literals: ?*Node
+    next_string: i32
+    position: i32
+    nesting: i32
+    expected_literal: i32
+    active_loop: i32
+    next_loop: i32
+    next_label: i32
+    expression_depth: i32
+    loop_labels: ?[]i32
+    loop_depths: ?[]i32
+    entry_module: ?*Module
+    modules: ?*Module
+    search_roots: ?*SearchRoot
+    module_program: bool
+}
+
+pub struct AbiLayout { classes: [2]i32, chunks: i32 }
+pub struct Prefix { external: bool, exported: bool, visible: bool }

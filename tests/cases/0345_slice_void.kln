@@ -1,0 +1,3 @@
+// error: slice element cannot be void
+fn invalid(values: []void) { }
+fn main() -> i32 { return 0 }

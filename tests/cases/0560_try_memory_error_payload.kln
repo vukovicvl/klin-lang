@@ -1,0 +1,12 @@
+// expect: 3
+union Failure { Message: { text: str } }
+fn work() -> i32!Failure { return i32!Failure(Failure.Message{text: "bad"}) }
+fn wrap() -> [6]i32!Failure { value := try work()
+    return ok([value, 2, 3, 4, 5, 6])
+}
+fn main() -> i32 {
+    switch wrap() {
+        ok values => return values[0]
+        Message message => return i32(message.text.len)
+    }
+}

@@ -1,0 +1,6 @@
+// error: void optional cannot bind a value
+fn work() { }
+fn main() -> i32 { maybe := ?void(work())
+    if value := maybe { return 1 }
+    return 0
+}

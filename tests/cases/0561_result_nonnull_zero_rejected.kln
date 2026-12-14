@@ -1,0 +1,5 @@
+// error: type requires an initializer
+union Failure { Missing: void }
+fn main() -> i32 { result: *i32!Failure
+    return 0
+}

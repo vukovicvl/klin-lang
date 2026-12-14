@@ -1,0 +1,6 @@
+// expect: 9
+fn main() -> i32 { first := 3
+second := 4
+values := [&first, &second]
+values[1].* += 5
+return second }

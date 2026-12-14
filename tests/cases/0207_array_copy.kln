@@ -1,0 +1,5 @@
+// expect: 7
+fn main() -> i32 { values := [3,4]
+copy := values
+copy[0] = 99
+return values[0]+values[1] }

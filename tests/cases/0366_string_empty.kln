@@ -1,0 +1,7 @@
+// expect: 0
+fn empty() -> str { return "" }
+fn main() -> i32 {
+    text := empty()
+    if text.len != 0u64 or text.ptr != text[..].ptr { return 1 }
+    return i32(text[..].len)
+}

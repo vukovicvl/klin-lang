@@ -1,0 +1,2 @@
+// error: assignment to undeclared variable
+value += 1

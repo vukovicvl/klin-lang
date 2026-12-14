@@ -1,0 +1,72 @@
+module selfhost.files
+import selfhost.model
+import selfhost.diagnostic
+import std.arena
+import std.str
+import std.io
+
+extern "c" fn fopen(path: *u8, mode: *u8) -> ?*void
+extern "c" fn fclose(file: *void) -> i32
+extern "c" fn fseek(file: *void, offset: i64, whence: i32) -> i32
+extern "c" fn ftell(file: *void) -> i64
+extern "c" fn rewind(file: *void)
+extern "c" fn fread(buffer: *void, size: u64, count: u64, file: *void) -> u64
+extern "c" fn fwrite(buffer: *void, size: u64, count: u64, file: *void) -> u64
+extern "c" fn fflush(file: *void) -> i32
+extern "c" fn ferror(file: *void) -> i32
+
+pub fn concat(c: *model.Context, first: str, second: str) -> str {
+    value := str.concat(c.lex.allocator.!,first,second)
+    if value == nothing { diagnostic.fatal("out of memory") }
+    return value.!
+}
+
+pub fn quoted(c: *model.Context, prefix: str, value: str) -> str {
+    return concat(c,concat(c,prefix,value),"'")
+}
+
+fn cstring(c: *model.Context, text: str) -> *u8 {
+    value := str.cstr(c.lex.allocator.!,text)
+    if value == nothing { diagnostic.fatal("out of memory") }
+    return value.!
+}
+
+pub fn exists(c: *model.Context, path: str) -> bool {
+    if file := fopen(cstring(c,path),"rb\0".ptr) { _ = fclose(file)
+        return true }
+    return false
+}
+
+pub fn read(c: *model.Context, path: str) -> str {
+    opened := fopen(cstring(c,path),"rb\0".ptr)
+    if opened == nothing { diagnostic.fatal(concat(c,"cannot open ",path)) }
+    file := opened.!
+    defer fclose(file)
+    if fseek(file,0,2) != 0 { diagnostic.fatal(concat(c,concat(c,"cannot seek ",path)," (not a regular file?)")) }
+    size := ftell(file)
+    if size < 0 { diagnostic.fatal(concat(c,"cannot determine size of ",path)) }
+    if size >= 2147483647 { diagnostic.fatal(concat(c,"source too large: ",path)) }
+    rewind(file)
+    allocation := arena.bytes(c.lex.allocator.!,u64(size)+1)
+    if allocation == nothing { diagnostic.fatal("out of memory") }
+    buffer := allocation.!
+    if fread(*void(buffer.ptr),1,u64(size),file) != u64(size) { diagnostic.fatal(concat(c,"read error on ",path)) }
+    buffer[size] = 0
+    for byte in buffer[..u64(size)] {
+        if byte == 0 { diagnostic.fatal(concat(c,path," contains a NUL byte (not a text source file?)")) }
+    }
+    return buffer[..u64(size)]
+}
+
+pub fn write_output(c: *model.Context, path: ?str, text: str) {
+    if name := path {
+        opened := fopen(cstring(c,name),"wb\0".ptr)
+        if opened == nothing { diagnostic.fatal(concat(c,"cannot write ",name)) }
+        file := opened.!
+        failed := fwrite(*void(text.ptr),1,text.len,file) != text.len or fflush(file) != 0 or ferror(file) != 0
+        if fclose(file) != 0 { failed = true }
+        if failed { diagnostic.fatal("error writing output") }
+    } else {
+        io.write_all(1,text) else { diagnostic.fatal("error writing output") }
+    }
+}

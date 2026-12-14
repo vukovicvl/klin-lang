@@ -1,0 +1,5 @@
+// error: deferred result must be handled
+fn work() -> ?i32 { return nothing }
+fn main() -> i32 { defer work()
+    return 0
+}

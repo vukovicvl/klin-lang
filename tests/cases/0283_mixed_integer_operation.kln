@@ -1,0 +1,2 @@
+// error: same type
+fn main() -> i32 { return i32(1i64+2i32) }

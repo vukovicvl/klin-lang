@@ -1,0 +1,9 @@
+// expect: 1
+union Failure { Missing: void }
+fn work(count: *i32) -> void!Failure { count.* += 1
+    return void!Failure(Failure.Missing{})
+}
+fn main() -> i32 { count := 0
+    _ = work(&count)
+    return count
+}

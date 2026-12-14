@@ -1,0 +1,8 @@
+// expect: 2
+fn main() -> i32 {
+    values := [true, false, true]
+    view := values[1..]
+    view[0] = true
+    if view[0] and view[1] { return i32(view.len) }
+    return 0
+}

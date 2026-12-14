@@ -1,0 +1,4 @@
+// error: float literal out of range
+fn main() -> i32 { n := 1e39f32
+    return i32(n)
+}

@@ -1,0 +1,4 @@
+// expect: 0
+struct Empty { items: [0]i32 }
+fn main() -> i32 { value := Empty{items:[]}
+return value.items.len }

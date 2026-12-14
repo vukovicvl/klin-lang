@@ -1,0 +1,4 @@
+// expect: 9
+fn make(depth: i32) -> [6]i32 { if depth == 0 { return [9,8,7,6,5,4] }
+return make(depth-1) }
+fn main() -> i32 { return make(4)[0] }

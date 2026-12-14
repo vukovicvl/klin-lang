@@ -1,0 +1,5 @@
+// expect: 7
+fn main() -> i32 { maybe := ?[0]i32([])
+    if values := maybe { return 7 + values.len }
+    return 0
+}

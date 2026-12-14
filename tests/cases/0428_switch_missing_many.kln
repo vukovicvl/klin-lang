@@ -1,0 +1,7 @@
+// error: unhandled cases: First, Third, Fourth
+union Choice { First: void, Second: void, Third: void, Fourth: void }
+fn main() -> i32 { value := Choice.Second{}
+    switch value {
+        Second => return 2
+    }
+}

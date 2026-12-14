@@ -1,0 +1,4 @@
+// error: cannot assign a value of a different type
+fn main() -> i32 { maybe: ?i32 = 7
+    return 0
+}

@@ -1,0 +1,121 @@
+module std.io
+import std.arena
+import std.str
+
+extern "c" fn read(fd: i32, buffer: *void, size: u64) -> i64
+extern "c" fn write(fd: i32, buffer: *void, size: u64) -> i64
+extern "c" fn __errno_location() -> ?*i32
+extern "c" fn fopen(path: *u8, mode: *u8) -> ?*void
+extern "c" fn fileno(file: *void) -> i32
+extern "c" fn fclose(file: *void) -> i32
+extern "c" fn memcpy(destination: *void, source: *void, size: u64) -> ?*void
+
+pub union Error {
+    System: { code: i32 }
+    Allocation: void
+    InvalidInput: void
+    Limit: void
+}
+
+pub struct File { handle: ?*void, descriptor: i32 }
+
+fn error_code() -> i32 {
+    if pointer := __errno_location() { return pointer.* }
+    return 5
+}
+
+pub fn read_some(fd: i32, buffer: []u8) -> u64!Error {
+    while true {
+        count := read(fd,*void(buffer.ptr),buffer.len)
+        if count >= 0 { return ok(u64(count)) }
+        code := error_code()
+        if code != 4 { return u64!Error(Error.System{code:code}) }
+    }
+    return u64!Error(Error.System{code:5})
+}
+
+pub fn write_all(fd: i32, text: str) -> void!Error {
+    offset := 0u64
+    while offset < text.len {
+        count := write(fd,*void(text[offset..].ptr),text.len-offset)
+        if count < 0 {
+            code := error_code()
+            if code == 4 { continue }
+            return void!Error(Error.System{code:code})
+        }
+        if count == 0 or u64(count) > text.len-offset {
+            return void!Error(Error.System{code:5})
+        }
+        offset += u64(count)
+    }
+    return ok()
+}
+
+fn open_mode(a: *arena.Arena, path: str, mode: *u8) -> File!Error {
+    for byte in path { if byte == 0 { return File!Error(Error.InvalidInput{}) } }
+    name := str.cstr(a,path)
+    if name == nothing { return File!Error(Error.Allocation{}) }
+    if handle := fopen(name.!,mode) {
+        descriptor := fileno(handle)
+        if descriptor < 0 {
+            code := error_code()
+            _ = fclose(handle)
+            return File!Error(Error.System{code:code})
+        }
+        return ok(File{handle:?*void(handle),descriptor:descriptor})
+    }
+    return File!Error(Error.System{code:error_code()})
+}
+
+pub fn open_read(a: *arena.Arena, path: str) -> File!Error {
+    return open_mode(a,path,"rb\0".ptr)
+}
+
+pub fn open_write(a: *arena.Arena, path: str) -> File!Error {
+    return open_mode(a,path,"wb\0".ptr)
+}
+
+pub fn close_checked(file: *File) -> void!Error {
+    if handle := file.handle {
+        file.handle = nothing
+        file.descriptor = -1
+        if fclose(handle) != 0 { return void!Error(Error.System{code:error_code()}) }
+    }
+    return ok()
+}
+
+// Cleanup cannot propagate a typed error; callers needing it use close_checked.
+pub fn close(file: *File) { _ = close_checked(file) }
+
+pub fn read_all(a: *arena.Arena, fd: i32, limit: u64) -> str!Error {
+    capacity := limit
+    if capacity > 4096 { capacity = 4096 }
+    memory := arena.bytes(a,capacity)
+    if memory == nothing { return str!Error(Error.Allocation{}) }
+    buffer := memory.!
+    length := 0u64
+    while true {
+        if length == limit {
+            probe: [1]u8
+            extra := try read_some(fd,probe[..])
+            if extra != 0 { return str!Error(Error.Limit{}) }
+            return ok(buffer[..length])
+        }
+        if length == capacity {
+            next := limit
+            if capacity <= limit-capacity { next = capacity*2 }
+            larger := arena.bytes(a,next)
+            if larger == nothing { return str!Error(Error.Allocation{}) }
+            replacement := larger.!
+            _ = memcpy(*void(replacement.ptr),*void(buffer.ptr),length)
+            buffer = replacement
+            capacity = next
+        }
+        count := try read_some(fd,buffer[length..])
+        if count == 0 { return ok(buffer[..length]) }
+        length += count
+    }
+    return str!Error(Error.System{code:5})
+}
+
+pub fn print(text: str) -> void!Error { return write_all(1,text) }

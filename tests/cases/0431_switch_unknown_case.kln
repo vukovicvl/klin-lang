@@ -1,0 +1,7 @@
+// error: no such variant 'Missing'
+union Choice { First: void }
+fn main() -> i32 { value := Choice.First{}
+    switch value {
+        Missing => return 1
+    }
+}

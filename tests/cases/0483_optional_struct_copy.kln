@@ -1,0 +1,6 @@
+// expect: 3
+struct Point { x: i32, y: i32 }
+fn main() -> i32 { maybe := ?Point(Point{x: 3, y: 4})
+    if point := maybe { point.x = 9 }
+    return maybe.!.x
+}

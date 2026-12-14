@@ -1,0 +1,5 @@
+// error: orelse fallback type mismatch
+fn main() -> i32 { maybe := ?i32(nothing)
+    _ = maybe orelse true
+    return 0
+}

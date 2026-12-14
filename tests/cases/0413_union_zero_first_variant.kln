@@ -1,0 +1,5 @@
+// expect: 0
+union Value { Empty: void, Reference: { value: *i32 } }
+fn main() -> i32 { value: Value
+    return i32(*u8(&value).*)
+}

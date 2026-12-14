@@ -1,0 +1,4 @@
+// error: requires i32 or other integer operands
+fn main() -> i32 { maybe := ?i32(7)
+    return maybe + 1
+}

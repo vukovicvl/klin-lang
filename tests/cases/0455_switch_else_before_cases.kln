@@ -1,0 +1,8 @@
+// expect: 7
+union Color { Red: void, Green: void, Blue: void }
+fn main() -> i32 { color := Color.Blue{}
+    switch color {
+        else => return 1
+        Blue => return 7
+    }
+}

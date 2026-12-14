@@ -1,0 +1,5 @@
+// expect: 7
+fn main() -> i32 { value := 7
+opaque := *void(&value)
+pointer := *i32(opaque)
+return pointer.* }

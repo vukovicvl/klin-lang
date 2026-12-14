@@ -1,0 +1,1040 @@
+module selfhost.parser
+import selfhost.model
+import selfhost.memory
+import selfhost.kinds
+import selfhost.types
+import selfhost.parsebase
+import selfhost.parsetype
+import selfhost.declaration
+import selfhost.operators
+import selfhost.check
+import selfhost.cleanup
+import selfhost.config
+import selfhost.abi
+import selfhost.diagnostic
+import std.arena
+import std.str
+
+fn expected(c: *model.Context, type: i32) -> *model.Node {
+    saved := c.expected_literal
+    c.expected_literal = type
+    node := expression(c,0)
+    c.expected_literal = saved
+    return node
+}
+
+fn unary(c: *model.Context, token: *model.Token) -> *model.Node {
+    if token.kind == kinds.TK_MINUS() and parsebase.peek(c).kind == kinds.TK_NUM() {
+        type := check.number_type(c,parsebase.peek(c))
+        if c.types[type].signed_integer and parsebase.peek(c).number == types.integer_limit(c,type,true) {
+            number := parsebase.advance(c)
+            node := parsebase.node(c,kinds.ND_NUM(),parsebase.span_join(token.span,number.span))
+            node.number = 0u64-number.number
+            node.type = type
+            return node
+        }
+    }
+    operand := expression(c,31)
+    if token.kind == kinds.TK_AMP() {
+        if not check.lvalue(c,operand) { types.fail(c,token.span,"address-of requires an addressable value") }
+        node := parsebase.node(c,kinds.ND_ADDRESS(),token.span)
+        node.lhs = ?*model.Node(operand)
+        node.type = types.pointer(c,operand.type,token.span)
+        return node
+    }
+    type := operand.type
+    if token.kind == kinds.TK_NOT() { check.require(c,operand,kinds.TY_BOOL()) }
+    else if token.kind != kinds.TK_MINUS() or not types.floating(c,type) { check.require_integer(c,operand) }
+    kind := kinds.ND_NOT()
+    if token.kind == kinds.TK_NOT() { kind = kinds.ND_LOGNOT() }
+    if token.kind == kinds.TK_MINUS() { kind = kinds.ND_NEG() }
+    node := parsebase.node(c,kind,token.span)
+    node.lhs = ?*model.Node(operand)
+    node.type = type
+    return node
+}
+
+fn cast(c: *model.Context, type: i32, span: model.Span) -> *model.Node {
+    _ = parsebase.advance(c)
+    context := -1
+    if types.must_use(c,type) { context = type }
+    operand := expected(c,context)
+    _ = parsebase.expect(c,kinds.TK_RPAREN(),"')'")
+    if types.error_result(c,type) { return check.result_cast(c,type,operand,span) }
+    if c.types[type].optional { return check.optional_cast(c,type,operand,span) }
+    source_pointer := c.types[operand.type].kind == kinds.TYPE_POINTER()
+    target_pointer := c.types[type].kind == kinds.TYPE_POINTER()
+    if target_pointer and types.optional_pointer(c,operand.type) { types.fail(c,span,"optional pointer must be checked before cast") }
+    if c.types[operand.type].optional { types.fail(c,span,"optional value must be checked before cast") }
+    if types.error_result(c,operand.type) { types.fail(c,span,"error result must be handled before cast") }
+    pointer_cast := (target_pointer and source_pointer) or (types.optional_pointer(c,type) and (source_pointer or types.optional_pointer(c,operand.type)))
+    if not pointer_cast and (not types.numeric(c,type) or not types.numeric(c,operand.type)) { types.fail(c,span,"unsupported explicit cast") }
+    node := parsebase.node(c,kinds.ND_CAST(),span)
+    node.lhs = ?*model.Node(operand)
+    node.type = type
+    return node
+}
+
+fn call(c: *model.Context, name: *model.Token) -> *model.Node {
+    found := parsebase.find_function(c,name)
+    if found == nothing { types.fail(c,name.span,parsebase.quoted(c,"unknown function '",name)) }
+    function := found.!
+    node := parsebase.node(c,kinds.ND_CALL(),name.span)
+    node.type = function.result
+    node.function = found
+    if types.aggregate(c,node.type) { node.slot = parsebase.reserve(c,node.type,name.span) }
+    _ = parsebase.advance(c)
+    tail := &node.lhs
+    parameter := function.parameters
+    while parsebase.peek(c).kind != kinds.TK_RPAREN() {
+        if parameter == nothing { types.fail(c,name.span,"wrong number of arguments") }
+        argument := expected(c,parameter.!.type)
+        if argument.type != parameter.!.type { types.fail(c,argument.span,"argument type mismatch") }
+        snapshot := parsebase.node(c,kinds.ND_ARGUMENT(),argument.span)
+        snapshot.lhs = ?*model.Node(argument)
+        snapshot.type = argument.type
+        snapshot.slot = parsebase.reserve(c,argument.type,argument.span)
+        tail.* = ?*model.Node(snapshot)
+        tail = &snapshot.next
+        parameter = parameter.!.next
+        if parsebase.peek(c).kind != kinds.TK_COMMA() { break }
+        _ = parsebase.advance(c)
+    }
+    _ = parsebase.expect(c,kinds.TK_RPAREN(),"')'")
+    if parameter != nothing { types.fail(c,name.span,"wrong number of arguments") }
+    return node
+}
+
+fn struct_literal(c: *model.Context, type: i32, span: model.Span) -> *model.Node {
+    _ = parsebase.advance(c)
+    node := parsebase.node(c,kinds.ND_LITERAL(),span)
+    node.type = type
+    node.slot = parsebase.reserve(c,type,span)
+    tail := &node.lhs
+    count := 0
+    parsebase.skip_newlines(c)
+    while parsebase.peek(c).kind != kinds.TK_RBRACE() {
+        name := parsebase.expect(c,kinds.TK_IDENT(),"field name")
+        found := types.field(c,type,name)
+        if found == nothing { types.fail(c,name.span,"unknown field") }
+        previous := node.lhs
+        while previous != nothing {
+            if previous.!.member == found { types.fail(c,name.span,"duplicate field") }
+            previous = previous.!.next
+        }
+        field := found.!
+        _ = parsebase.expect(c,kinds.TK_COLON(),"':'")
+        item := parsebase.node(c,kinds.ND_INITIALIZER(),name.span)
+        item.member = found
+        item.type = field.type
+        item.value = i64(field.offset)
+        item.lhs = ?*model.Node(expected(c,field.type))
+        if item.lhs.!.type != field.type { types.fail(c,name.span,"field type mismatch") }
+        tail.* = ?*model.Node(item)
+        tail = &item.next
+        count += 1
+        if parsebase.peek(c).kind == kinds.TK_COMMA() { _ = parsebase.advance(c) }
+        else if parsebase.peek(c).kind != kinds.TK_NEWLINE() and parsebase.peek(c).kind != kinds.TK_RBRACE() {
+            types.fail(c,parsebase.peek(c).span,"expected ',' or end of line")
+        }
+        parsebase.skip_newlines(c)
+    }
+    _ = parsebase.advance(c)
+    if count == 0 and not c.types[type].zeroable { types.fail(c,span,"type requires an initializer") }
+    if count != 0 {
+        current := c.types[type].fields
+        while current != nothing { count -= 1
+            current = current.!.next }
+        if count != 0 { types.fail(c,span,"missing fields in struct initializer") }
+    }
+    return node
+}
+
+fn union_literal(c: *model.Context, type: i32, span: model.Span) -> *model.Node {
+    if parsebase.peek(c).kind != kinds.TK_DOT() { types.fail(c,span,"union initializer requires a variant") }
+    _ = parsebase.advance(c)
+    name := parsebase.expect(c,kinds.TK_IDENT(),"variant name")
+    found := types.variant(c,type,name)
+    if found == nothing { types.fail(c,name.span,parsebase.quoted(c,"no such variant '",name)) }
+    variant := found.!
+    node := parsebase.node(c,kinds.ND_LITERAL(),span)
+    node.type = type
+    node.slot = parsebase.reserve(c,type,span)
+    tag := parsebase.node(c,kinds.ND_INITIALIZER(),name.span)
+    tag.type = c.types[type].tag_type
+    tag.lhs = ?*model.Node(parsebase.node(c,kinds.ND_NUM(),name.span))
+    tag.lhs.!.type = tag.type
+    tag.lhs.!.number = u64(variant.tag)
+    node.lhs = ?*model.Node(tag)
+    if variant.type == kinds.TY_VOID() {
+        _ = parsebase.expect(c,kinds.TK_LBRACE(),"'{'")
+        parsebase.skip_newlines(c)
+        _ = parsebase.expect(c,kinds.TK_RBRACE(),"'}'")
+    } else {
+        if parsebase.peek(c).kind != kinds.TK_LBRACE() { types.fail(c,parsebase.peek(c).span,"expected variant initializer") }
+        payload := parsebase.node(c,kinds.ND_INITIALIZER(),name.span)
+        payload.type = variant.type
+        payload.value = i64(c.types[type].payload_offset)
+        payload.lhs = ?*model.Node(struct_literal(c,variant.type,span))
+        tag.next = ?*model.Node(payload)
+    }
+    return node
+}
+
+fn array_literal(c: *model.Context, span: model.Span) -> *model.Node {
+    // Earlier elements must survive any handler scope in a later element.
+    previous_peak := c.peak_bytes
+    c.peak_bytes = c.frame_used
+    context := check.expected_payload(c)
+    expected_type := -1
+    if context >= 0 and c.types[context].kind == kinds.TYPE_ARRAY() { expected_type = context }
+    element := -1
+    if expected_type >= 0 { element = c.types[expected_type].element }
+    node := parsebase.node(c,kinds.ND_LITERAL(),span)
+    tail := &node.lhs
+    count := 0
+    parsebase.skip_newlines(c)
+    while parsebase.peek(c).kind != kinds.TK_RBRACKET() {
+        value := expected(c,element)
+        if value.type == kinds.TY_VOID() { types.fail(c,value.span,"array element cannot be void") }
+        if element < 0 { element = value.type }
+        if element != value.type { types.fail(c,value.span,"array element type mismatch") }
+        item := parsebase.node(c,kinds.ND_INITIALIZER(),value.span)
+        item.type = element
+        item.lhs = ?*model.Node(value)
+        tail.* = ?*model.Node(item)
+        tail = &item.next
+        count += 1
+        if parsebase.peek(c).kind != kinds.TK_COMMA() { break }
+        _ = parsebase.advance(c)
+        parsebase.skip_newlines(c)
+    }
+    parsebase.skip_newlines(c)
+    _ = parsebase.expect(c,kinds.TK_RBRACKET(),"']'")
+    if element < 0 { types.fail(c,span,"empty array requires a type") }
+    node.type = types.array(c,element,count,span)
+    if expected_type >= 0 and node.type != expected_type { types.fail(c,span,"array length mismatch") }
+    c.frame_used = c.peak_bytes
+    node.slot = parsebase.reserve(c,node.type,span)
+    if previous_peak > c.peak_bytes { c.peak_bytes = previous_peak }
+    offset := 0
+    current := node.lhs
+    while current != nothing { current.!.value = i64(offset)
+        offset += c.types[element].size
+        current = current.!.next }
+    return node
+}
+
+fn string(c: *model.Context, token: *model.Token) -> *model.Node {
+    node := parsebase.node(c,kinds.ND_STRING(),token.span)
+    node.type = types.slice(c,kinds.TY_U8(),token.span)
+    node.slot = parsebase.reserve(c,node.type,token.span)
+    node.value = i64(c.next_string)
+    c.next_string += 1
+    node.literal = ?*model.Token(token)
+    node.literal_next = c.string_literals
+    c.string_literals = ?*model.Node(node)
+    return node
+}
+
+fn name(c: *model.Context, token: *model.Token) -> *model.Node {
+    type := types.named(c,token)
+    if type >= 0 and c.types[type].kind == kinds.TYPE_UNION() { return union_literal(c,type,token.span) }
+    if type >= 0 and parsebase.peek(c).kind == kinds.TK_LBRACE() { return struct_literal(c,type,token.span) }
+    if parsebase.peek(c).kind == kinds.TK_LPAREN() { return call(c,token) }
+    slot := parsebase.find_symbol(c,token)
+    if slot < 0 { types.fail(c,token.span,parsebase.quoted(c,"undeclared variable '",token)) }
+    return parsebase.variable(c,slot,token.span)
+}
+
+fn snapshot(c: *model.Context, type: i32, slot: i32, span: model.Span) -> *model.Node {
+    node := parsebase.node(c,kinds.ND_VAR(),span)
+    node.type = type
+    node.slot = slot
+    return node
+}
+
+fn try_value(c: *model.Context, span: model.Span) -> *model.Node {
+    source := expression(c,31)
+    if not types.error_result(c,source.type) { types.fail(c,span,"try requires an error result") }
+    if c.current_function == nothing or not types.error_result(c,c.current_function.!.result) {
+        types.fail(c,span,"try requires a function returning T!E")
+    }
+    result := c.current_function.!.result
+    if c.types[result].error_type != c.types[source.type].error_type { types.fail(c,span,"try error type does not match the function error type") }
+    node := parsebase.node(c,kinds.ND_TRY(),span)
+    node.type = c.types[source.type].element
+    node.lhs = ?*model.Node(source)
+    node.slot = parsebase.reserve(c,source.type,span)
+    returned := parsebase.node(c,kinds.ND_RETURN(),span)
+    returned.function = c.current_function
+    captured := snapshot(c,source.type,node.slot,span)
+    returned.lhs = ?*model.Node(check.error_conversion(c,result,captured,span))
+    cleanup.finish_return(c,returned)
+    node.rhs = ?*model.Node(returned)
+    return node
+}
+
+fn ok_value(c: *model.Context, span: model.Span) -> *model.Node {
+    type := c.expected_literal
+    if type < 0 or not types.error_result(c,type) { types.fail(c,span,"ok requires an expected T!E type") }
+    _ = parsebase.expect(c,kinds.TK_LPAREN(),"'('")
+    value := parsebase.node(c,kinds.ND_NUM(),span)
+    if c.types[type].element == kinds.TY_VOID() and parsebase.peek(c).kind == kinds.TK_RPAREN() {
+        value.type = kinds.TY_VOID()
+    } else { value = expected(c,c.types[type].element) }
+    _ = parsebase.expect(c,kinds.TK_RPAREN(),"')'")
+    if value.type != c.types[type].element { types.fail(c,span,"ok payload type mismatch") }
+    return check.tagged(c,type,0,?*model.Node(value),span)
+}
+
+fn platform(c: *model.Context, span: model.Span) -> *model.Node {
+    name := parsebase.expect(c,kinds.TK_IDENT(),"platform literal")
+    names: [5]str = ["linux","windows","macos","x86_64","aarch64"]
+    for index in 0..5 {
+        if not str.equal(names[index],name.text.!) { continue }
+        node := parsebase.node(c,kinds.ND_NUM(),span)
+        node.type = kinds.TY_OS()
+        node.number = u64(index+1)
+        if index >= 3 { node.type = kinds.TY_ARCH()
+            node.number = u64(index-2) }
+        return node
+    }
+    types.fail(c,name.span,"unknown platform literal")
+    return parsebase.node(c,kinds.ND_NUM(),span)
+}
+
+fn configuration(c: *model.Context, token: *model.Token) -> *model.Node {
+    node := parsebase.node(c,kinds.ND_CONFIG(),token.span)
+    node.type = kinds.TY_ARCH()
+    node.number = 1
+    if token.value == 1 { node.type = kinds.TY_OS() }
+    if token.value == 0 { node.type = kinds.TY_BOOL()
+        node.number = u64(not c.release_mode) }
+    return node
+}
+
+fn module_name(c: *model.Context, member: *model.Token) -> *model.Node {
+    type := types.named(c,member)
+    if type >= 0 and parsebase.peek(c).kind == kinds.TK_BANG() {
+        type = parsetype.suffix(c,type)
+        if parsebase.peek(c).kind != kinds.TK_LPAREN() { types.fail(c,parsebase.peek(c).span,"expected '(' after cast type") }
+        return cast(c,type,member.span)
+    }
+    return name(c,member)
+}
+
+fn ordinary_primary(c: *model.Context, token: *model.Token, cast_type: i32) -> *model.Node {
+    if token.kind == kinds.TK_NOTHING() {
+        if c.expected_literal < 0 or not types.optional(c,c.expected_literal) { types.fail(c,token.span,"nothing requires an optional pointer type") }
+        node := parsebase.node(c,kinds.ND_NOTHING(),token.span)
+        node.type = c.expected_literal
+        if types.aggregate(c,node.type) { node.slot = parsebase.reserve(c,node.type,token.span) }
+        return node
+    }
+    if token.kind == kinds.TK_LBRACKET() { return array_literal(c,token.span) }
+    if cast_type >= 0 and parsebase.peek(c).kind == kinds.TK_LPAREN() { return cast(c,cast_type,token.span) }
+    if token.kind == kinds.TK_TRUE() or token.kind == kinds.TK_FALSE() {
+        node := parsebase.node(c,kinds.ND_NUM(),token.span)
+        node.number = u64(token.kind == kinds.TK_TRUE())
+        node.type = kinds.TY_BOOL()
+        return node
+    }
+    if token.kind == kinds.TK_NUM() or token.kind == kinds.TK_FLOAT() or token.kind == kinds.TK_CHAR() { return check.number(c,token) }
+    if token.kind == kinds.TK_IDENT() { return name(c,token) }
+    if token.kind == kinds.TK_LPAREN() {
+        inner := expression(c,0)
+        close := parsebase.advance(c)
+        if close.kind != kinds.TK_RPAREN() { types.fail(c,close.span,"expected ')'") }
+        return inner
+    }
+    if token.kind == kinds.TK_MINUS() or token.kind == kinds.TK_TILDE() or token.kind == kinds.TK_NOT() or token.kind == kinds.TK_AMP() { return unary(c,token) }
+    types.fail(c,token.span,"expected an expression")
+    return parsebase.node(c,kinds.ND_NUM(),token.span)
+}
+
+fn primary(c: *model.Context) -> *model.Node {
+    token := parsebase.advance(c)
+    if token.kind == kinds.TK_STRING() { return string(c,token) }
+    if token.kind == kinds.TK_CONFIG() { return configuration(c,token) }
+    if token.kind == kinds.TK_DOT() { return platform(c,token.span) }
+    if member := parsebase.qualified(c,token) { return module_name(c,member) }
+    if token.kind == kinds.TK_TRY() { return try_value(c,token.span) }
+    if token.kind == kinds.TK_OK() { return ok_value(c,token.span) }
+    cast_type := types.builtin(c,token)
+    named := token.kind == kinds.TK_IDENT() and types.named(c,token) >= 0
+    array_cast := token.kind == kinds.TK_LBRACKET() and parsetype.scan(c,c.position-1) >= 0
+    prefixed := token.kind == kinds.TK_STAR() or token.kind == kinds.TK_QUESTION() or array_cast
+    if prefixed or ((cast_type >= 0 or named) and parsebase.peek(c).kind == kinds.TK_BANG()) {
+        c.position -= 1
+        type := parsetype.parse(c)
+        if parsebase.peek(c).kind != kinds.TK_LPAREN() { types.fail(c,parsebase.peek(c).span,"expected '(' after cast type") }
+        return cast(c,type,token.span)
+    }
+    return ordinary_primary(c,token,cast_type)
+}
+
+fn dereference(c: *model.Context, node: *model.Node, span: model.Span) -> *model.Node {
+    if types.optional_pointer(c,node.type) { types.fail(c,span,"optional pointer must be checked before dereference") }
+    if c.types[node.type].kind != kinds.TYPE_POINTER() { types.fail(c,span,"dereference requires a pointer") }
+    if c.types[node.type].element == kinds.TY_VOID() { types.fail(c,span,"cannot dereference void pointer") }
+    result := parsebase.node(c,kinds.ND_DEREF(),span)
+    result.type = c.types[node.type].element
+    result.lhs = ?*model.Node(node)
+    return result
+}
+
+fn field(c: *model.Context, original: *model.Node) -> *model.Node {
+    base := original
+    if types.optional_pointer(c,base.type) { types.fail(c,base.span,"optional pointer must be checked before field access") }
+    if c.types[base.type].optional { types.fail(c,base.span,"optional value must be checked before field access") }
+    if c.types[base.type].kind == kinds.TYPE_POINTER() { base = dereference(c,base,base.span) }
+    name := parsebase.expect(c,kinds.TK_IDENT(),"field name")
+    if c.types[base.type].kind == kinds.TYPE_UNION() { types.fail(c,name.span,"union payload requires switch") }
+    if types.sequence(c,base.type) {
+        is_length := str.equal(name.text.!,"len")
+        is_pointer := str.equal(name.text.!,"ptr")
+        if not is_length and not is_pointer { types.fail(c,name.span,"unknown array or slice property") }
+        kind := kinds.ND_ARRAY_PTR()
+        if is_length { kind = kinds.ND_LENGTH() }
+        node := parsebase.node(c,kind,name.span)
+        node.lhs = ?*model.Node(base)
+        if is_length { node.type = kinds.TY_I32() }
+        else { node.type = types.pointer(c,c.types[base.type].element,name.span) }
+        if is_length and c.types[base.type].kind == kinds.TYPE_SLICE() { node.type = kinds.TY_U64() }
+        node.value = i64(c.types[base.type].length)
+        return node
+    }
+    if c.types[base.type].kind != kinds.TYPE_STRUCT() { types.fail(c,name.span,"field access requires a struct") }
+    found := types.field(c,base.type,name)
+    if found == nothing { types.fail(c,name.span,"unknown field") }
+    member := found.!
+    node := parsebase.node(c,kinds.ND_FIELD(),name.span)
+    node.lhs = ?*model.Node(base)
+    node.type = member.type
+    node.value = i64(member.offset)
+    return node
+}
+
+fn slice(c: *model.Context, base: *model.Node, start: ?*model.Node, span: model.Span) -> *model.Node {
+    _ = parsebase.advance(c)
+    end: ?*model.Node
+    if parsebase.peek(c).kind != kinds.TK_RBRACKET() {
+        end = ?*model.Node(expected(c,kinds.TY_I32()))
+        check.require_integer(c,end.!)
+    }
+    _ = parsebase.expect(c,kinds.TK_RBRACKET(),"']'")
+    node := parsebase.node(c,kinds.ND_SLICE(),span)
+    node.lhs = ?*model.Node(base)
+    node.rhs = start
+    node.alternative = end
+    node.type = types.slice(c,c.types[base.type].element,span)
+    node.slot = parsebase.reserve(c,node.type,span)
+    return node
+}
+
+fn index(c: *model.Context, base: *model.Node, span: model.Span) -> *model.Node {
+    if c.types[base.type].optional { types.fail(c,span,"optional value must be checked before indexing") }
+    if not types.sequence(c,base.type) { types.fail(c,span,"indexing requires an array or slice") }
+    item: ?*model.Node
+    if parsebase.peek(c).kind != kinds.TK_RANGE() {
+        item = ?*model.Node(expected(c,kinds.TY_I32()))
+        check.require_integer(c,item.!)
+    }
+    if parsebase.peek(c).kind == kinds.TK_RANGE() { return slice(c,base,item,span) }
+    _ = parsebase.expect(c,kinds.TK_RBRACKET(),"']'")
+    node := parsebase.node(c,kinds.ND_INDEX(),span)
+    node.lhs = ?*model.Node(base)
+    node.rhs = item
+    node.type = c.types[base.type].element
+    node.value = i64(c.types[base.type].length)
+    return node
+}
+
+fn leaf(c: *model.Context) -> *model.Node {
+    node := primary(c)
+    while parsebase.peek(c).kind == kinds.TK_DEREF() or parsebase.peek(c).kind == kinds.TK_DOT() or parsebase.peek(c).kind == kinds.TK_LBRACKET() {
+        token := parsebase.advance(c)
+        if token.kind == kinds.TK_DOT() and parsebase.peek(c).kind == kinds.TK_BANG() {
+            _ = parsebase.advance(c)
+            if not types.optional(c,node.type) { types.fail(c,token.span,"unwrap requires an optional pointer or value") }
+            unwrapped := parsebase.node(c,kinds.ND_UNWRAP(),token.span)
+            unwrapped.type = c.types[node.type].element
+            unwrapped.lhs = ?*model.Node(node)
+            node = unwrapped
+            continue
+        }
+        if token.kind == kinds.TK_DEREF() { node = dereference(c,node,token.span) }
+        else if token.kind == kinds.TK_DOT() { node = field(c,node) }
+        else { node = index(c,node,token.span) }
+    }
+    return node
+}
+
+pub fn expression(c: *model.Context, minimum: i32) -> *model.Node {
+    parsebase.enter(c,parsebase.peek(c).span)
+    defer parsebase.leave(c)
+    lhs := leaf(c)
+    while true {
+        token := parsebase.peek(c)
+        power := operators.binding_power(token.kind)
+        if power == 0 or power < minimum { break }
+        kind := operators.node_kind(token.kind)
+        _ = parsebase.advance(c)
+        saved := c.expected_literal
+        if (types.integer(c,lhs.type) or types.floating(c,lhs.type)) and token.kind != kinds.TK_AND() and token.kind != kinds.TK_OR() and token.kind != kinds.TK_ORELSE() {
+            c.expected_literal = lhs.type
+            if token.kind == kinds.TK_SHL() or token.kind == kinds.TK_SHR() { c.expected_literal = kinds.TY_I32() }
+        }
+        if (token.kind == kinds.TK_EQ() or token.kind == kinds.TK_NE()) and types.optional(c,lhs.type) { c.expected_literal = lhs.type }
+        if token.kind == kinds.TK_ORELSE() {
+            if not types.optional(c,lhs.type) { types.fail(c,token.span,"orelse requires an optional pointer or value") }
+            c.expected_literal = c.types[lhs.type].element
+        }
+        rhs := expression(c,power+1)
+        c.expected_literal = saved
+        if token.kind == kinds.TK_ORELSE() {
+            if rhs.type != c.types[lhs.type].element { types.fail(c,rhs.span,"orelse fallback type mismatch") }
+            node := parsebase.node(c,kinds.ND_ORELSE(),token.span)
+            node.type = rhs.type
+            node.lhs = ?*model.Node(lhs)
+            node.rhs = ?*model.Node(rhs)
+            lhs = node
+        } else { lhs = check.binary(c,kind,lhs,rhs) }
+    }
+    if minimum == 0 and parsebase.peek(c).kind == kinds.TK_ELSE() and types.error_result(c,lhs.type) {
+        token := parsebase.advance(c)
+        lhs = error_handler(c,lhs,token.span)
+    }
+    return lhs
+}
+
+fn typed_declaration(c: *model.Context) -> *model.Node {
+    name := parsebase.advance(c)
+    _ = parsebase.advance(c)
+    type := parsetype.parse(c)
+    if type == kinds.TY_VOID() { types.fail(c,name.span,"cannot declare void variable") }
+    value := parsebase.node(c,kinds.ND_NUM(),name.span)
+    if parsebase.peek(c).kind == kinds.TK_ASSIGN() { _ = parsebase.advance(c)
+        value = expected(c,type) }
+    else {
+        if not c.types[type].zeroable { types.fail(c,name.span,"type requires an initializer") }
+        value.type = type
+        if types.aggregate(c,type) { value.kind = kinds.ND_LITERAL()
+            value.slot = parsebase.reserve(c,type,name.span) }
+    }
+    parsebase.end_statement(c)
+    slot := parsebase.declare(c,name,type)
+    return check.assignment(c,slot,value,name.span)
+}
+
+fn assignment(c: *model.Context) -> *model.Node {
+    name := parsebase.advance(c)
+    op := parsebase.advance(c)
+    target := -1
+    if op.kind != kinds.TK_COLONEQ() { target = parsebase.find_symbol(c,name) }
+    context := -1
+    if target >= 0 { context = c.symbols[target].type }
+    rhs := expected(c,context)
+    parsebase.end_statement(c)
+    slot := -1
+    if op.kind == kinds.TK_COLONEQ() { slot = parsebase.declare(c,name,rhs.type) }
+    else {
+        slot = parsebase.find_symbol(c,name)
+        if slot < 0 { types.fail(c,name.span,parsebase.quoted(c,"assignment to undeclared variable '",name)) }
+        if op.kind >= kinds.TK_ADD_ASSIGN() and op.kind <= kinds.TK_MOD_ASSIGN() {
+            rhs = check.binary(c,operators.assignment_kind(op.kind),parsebase.variable(c,slot,name.span),rhs)
+        }
+    }
+    return check.assignment(c,slot,rhs,name.span)
+}
+
+pub fn block(c: *model.Context) -> *model.Node {
+    open := parsebase.expect(c,kinds.TK_LBRACE(),"'{'")
+    saved_symbols := c.symbol_count
+    saved_frame := c.frame_used
+    scope := model.Scope{parent:c.current_scope,defers:nothing}
+    c.current_scope = ?*model.Scope(&scope)
+    node := parsebase.node(c,kinds.ND_BLOCK(),open.span)
+    tail := &node.lhs
+    while true {
+        parsebase.skip_newlines(c)
+        if parsebase.peek(c).kind == kinds.TK_RBRACE() { break }
+        if parsebase.peek(c).kind == kinds.TK_EOF() { types.fail(c,parsebase.peek(c).span,"expected '}'") }
+        item := statement(c).!
+        tail.* = ?*model.Node(item)
+        tail = &item.next
+    }
+    _ = parsebase.advance(c)
+    node.cleanup = scope.defers
+    c.current_scope = scope.parent
+    c.symbol_count = saved_symbols
+    c.frame_used = saved_frame
+    return node
+}
+
+fn config_if(c: *model.Context, condition: *model.Node, truth: bool) -> *model.Node {
+    selected := parsebase.node(c,kinds.ND_BLOCK(),condition.span)
+    if truth { selected = block(c) }
+    else { config.skip_block(c) }
+    end := c.position
+    parsebase.skip_newlines(c)
+    if parsebase.peek(c).kind != kinds.TK_ELSE() { c.position = end
+        return selected }
+    _ = parsebase.advance(c)
+    if truth {
+        if parsebase.peek(c).kind == kinds.TK_IF() { config.skip_if(c) }
+        else { config.skip_block(c) }
+    } else {
+        if parsebase.peek(c).kind == kinds.TK_IF() { selected = if_mode(c,true) }
+        else { selected = block(c) }
+    }
+    return selected
+}
+
+fn if_mode(c: *model.Context, configuration_chain: bool) -> *model.Node {
+    parsebase.enter(c,parsebase.peek(c).span)
+    defer parsebase.leave(c)
+    token := parsebase.advance(c)
+    node := parsebase.node(c,kinds.ND_IF(),token.span)
+    saved_symbols := c.symbol_count
+    saved_frame := c.frame_used
+    binding: ?*model.Token
+    if parsebase.peek(c).kind == kinds.TK_IDENT() and parsebase.peek2(c).kind == kinds.TK_COLONEQ() {
+        binding = ?*model.Token(parsebase.advance(c))
+        _ = parsebase.advance(c)
+    }
+    condition := expression(c,0)
+    node.lhs = ?*model.Node(condition)
+    truth := false
+    if binding == nothing and config.condition(c,condition,&truth) { return config_if(c,condition,truth) }
+    constant := 0u64
+    uses_config := false
+    if binding == nothing and configuration_chain and condition.type == kinds.TY_BOOL() and config.evaluate(c,condition,&constant,&uses_config) {
+        return config_if(c,condition,constant != 0)
+    }
+    if name := binding {
+        if not types.optional(c,condition.type) { types.fail(c,condition.span,"binding requires an optional pointer or value") }
+        if c.types[condition.type].element == kinds.TY_VOID() { types.fail(c,name.span,"void optional cannot bind a value; use switch") }
+        slot := parsebase.declare(c,name,c.types[condition.type].element)
+        node.slot = c.symbols[slot].offset
+    } else if condition.type != kinds.TY_BOOL() { types.fail(c,condition.span,"condition requires bool") }
+    node.rhs = ?*model.Node(block(c))
+    c.symbol_count = saved_symbols
+    c.frame_used = saved_frame
+    end := c.position
+    parsebase.skip_newlines(c)
+    if parsebase.peek(c).kind == kinds.TK_ELSE() {
+        _ = parsebase.advance(c)
+        if parsebase.peek(c).kind == kinds.TK_IF() { node.alternative = ?*model.Node(if_mode(c,configuration_chain)) }
+        else { node.alternative = ?*model.Node(block(c)) }
+    } else { c.position = end }
+    return node
+}
+
+fn find_case(node: *model.Node, variant: ?*model.Variant) -> ?*model.Node {
+    current := node.rhs
+    while current != nothing {
+        if current.!.variant == variant { return current }
+        current = current.!.next
+    }
+    return nothing
+}
+
+fn check_switch(c: *model.Context, node: *model.Node) {
+    bytes := 1u64
+    current := c.types[node.lhs.!.type].variants
+    while current != nothing {
+        variant := current.!
+        if find_case(node,current) == nothing { bytes += u64(variant.name.!.span.length)+2 }
+        current = variant.next
+    }
+    otherwise := find_case(node,nothing)
+    if otherwise != nothing and bytes == 1 { types.fail(c,otherwise.!.span,"unreachable else") }
+    if otherwise != nothing or bytes == 1 { return }
+    allocation := arena.bytes(c.lex.allocator.!,bytes)
+    if allocation == nothing { diagnostic.fatal("out of memory") }
+    missing := allocation.!
+    length := 0u64
+    current = c.types[node.lhs.!.type].variants
+    while current != nothing {
+        variant := current.!
+        if find_case(node,current) == nothing {
+            if length != 0 { missing[length] = 44
+                missing[length+1] = 32
+                length += 2 }
+            for byte in variant.name.!.text.! { missing[length] = byte
+                length += 1 }
+        }
+        current = variant.next
+    }
+    message := str.concat(c.lex.allocator.!,"unhandled cases: ",missing[..length]) orelse "unhandled cases"
+    types.fail(c,node.span,message)
+}
+
+fn switch_arm(c: *model.Context, node: *model.Node) -> *model.Node {
+    name := parsebase.advance(c)
+    arm := parsebase.node(c,kinds.ND_CASE(),name.span)
+    if name.kind != kinds.TK_ELSE() {
+        if name.kind != kinds.TK_IDENT() and name.kind != kinds.TK_NOTHING() and name.kind != kinds.TK_OK() {
+            types.fail(c,name.span,"expected variant name or else")
+        }
+        arm.variant = types.variant(c,node.lhs.!.type,name)
+        if arm.variant == nothing { types.fail(c,name.span,parsebase.quoted(c,"no such variant '",name)) }
+    }
+    if find_case(node,arm.variant) != nothing {
+        if arm.variant != nothing { types.fail(c,name.span,"duplicate case") }
+        types.fail(c,name.span,"duplicate else")
+    }
+    saved_symbols := c.symbol_count
+    saved_frame := c.frame_used
+    if arm.variant != nothing and parsebase.peek(c).kind == kinds.TK_IDENT() {
+        binding := parsebase.advance(c)
+        if arm.variant.!.type == kinds.TY_VOID() { types.fail(c,binding.span,"void variant cannot bind a value") }
+        slot := parsebase.declare(c,binding,arm.variant.!.type)
+        arm.slot = c.symbols[slot].offset
+    }
+    _ = parsebase.expect(c,kinds.TK_FAT_ARROW(),"'=>'")
+    parsebase.skip_newlines(c)
+    scope := model.Scope{parent:c.current_scope,defers:nothing}
+    c.current_scope = ?*model.Scope(&scope)
+    if parsebase.peek(c).kind == kinds.TK_LBRACE() {
+        arm.lhs = ?*model.Node(block(c))
+        parsebase.end_statement(c)
+    } else { arm.lhs = statement(c) }
+    if arm.lhs == nothing { types.fail(c,parsebase.peek(c).span,"expected switch arm body") }
+    if scope.defers != nothing {
+        wrapper := parsebase.node(c,kinds.ND_BLOCK(),name.span)
+        wrapper.lhs = arm.lhs
+        wrapper.cleanup = scope.defers
+        arm.lhs = ?*model.Node(wrapper)
+    }
+    c.current_scope = scope.parent
+    c.symbol_count = saved_symbols
+    c.frame_used = saved_frame
+    return arm
+}
+
+fn switch_value(c: *model.Context) -> *model.Node {
+    token := parsebase.advance(c)
+    node := parsebase.node(c,kinds.ND_SWITCH(),token.span)
+    node.type = kinds.TY_VOID()
+    node.lhs = ?*model.Node(expression(c,0))
+    if c.types[node.lhs.!.type].kind != kinds.TYPE_UNION() and not types.optional_pointer(c,node.lhs.!.type) {
+        types.fail(c,node.lhs.!.span,"switch requires a union")
+    }
+    node.slot = parsebase.reserve(c,node.lhs.!.type,token.span)
+    _ = parsebase.expect(c,kinds.TK_LBRACE(),"'{'")
+    tail := &node.rhs
+    parsebase.skip_newlines(c)
+    while parsebase.peek(c).kind != kinds.TK_RBRACE() {
+        arm := switch_arm(c,node)
+        tail.* = ?*model.Node(arm)
+        tail = &arm.next
+        parsebase.skip_newlines(c)
+    }
+    _ = parsebase.advance(c)
+    check_switch(c,node)
+    return node
+}
+
+fn loop_body(c: *model.Context, node: *model.Node) {
+    previous := c.active_loop
+    previous_boundary := c.loop_boundary
+    c.loop_boundary = c.current_scope
+    node.slot = c.next_loop
+    c.next_loop += 1
+    c.active_loop = node.slot
+    node.rhs = ?*model.Node(block(c))
+    c.active_loop = previous
+    c.loop_boundary = previous_boundary
+}
+
+fn while_value(c: *model.Context) -> *model.Node {
+    token := parsebase.advance(c)
+    node := parsebase.node(c,kinds.ND_WHILE(),token.span)
+    node.lhs = ?*model.Node(expression(c,0))
+    if node.lhs.!.type != kinds.TY_BOOL() { types.fail(c,node.lhs.!.span,"condition requires bool") }
+    loop_body(c,node)
+    return node
+}
+
+fn range_loop(c: *model.Context, slot: i32, bound: i32, span: model.Span) -> *model.Node {
+    loop := parsebase.node(c,kinds.ND_WHILE(),span)
+    loop.lhs = ?*model.Node(check.binary(c,kinds.ND_LT(),parsebase.variable(c,slot,span),parsebase.variable(c,bound,span)))
+    one := parsebase.node(c,kinds.ND_NUM(),span)
+    one.type = c.symbols[slot].type
+    one.number = 1
+    step := check.binary(c,kinds.ND_ADD(),parsebase.variable(c,slot,span),one)
+    loop.alternative = ?*model.Node(check.assignment(c,slot,step,span))
+    loop_body(c,loop)
+    return loop
+}
+
+fn range_for(c: *model.Context, name: *model.Token, first: *model.Token, start: *model.Node, span: model.Span) -> *model.Node {
+    _ = parsebase.advance(c)
+    check.require_integer(c,start)
+    end := expected(c,start.type)
+    check.require_integer(c,end)
+    if start.type != end.type and start.kind == kinds.ND_NUM() and first.kind == kinds.TK_NUM() and not first.suffixed and start.number <= types.integer_limit(c,end.type,false) {
+        start.type = end.type
+    }
+    if start.type != end.type { types.fail(c,end.span,"range endpoints must have the same integer type") }
+    slot := parsebase.declare(c,name,start.type)
+    bound := parsebase.anonymous(c,end.type,span)
+    node := parsebase.node(c,kinds.ND_BLOCK(),span)
+    node.lhs = ?*model.Node(check.assignment(c,slot,start,name.span))
+    node.lhs.!.next = ?*model.Node(check.assignment(c,bound,end,end.span))
+    node.lhs.!.next.!.next = ?*model.Node(range_loop(c,slot,bound,span))
+    return node
+}
+
+fn collection_for(c: *model.Context, name: *model.Token, source: *model.Node, span: model.Span) -> *model.Node {
+    if c.types[source.type].kind != kinds.TYPE_SLICE() { types.fail(c,source.span,"iteration requires a slice or integer range") }
+    sequence := parsebase.anonymous(c,source.type,span)
+    index := parsebase.anonymous(c,kinds.TY_U64(),span)
+    bound := parsebase.anonymous(c,kinds.TY_U64(),span)
+    element := c.types[source.type].element
+    value := parsebase.declare(c,name,element)
+    zero := parsebase.node(c,kinds.ND_NUM(),span)
+    zero.type = kinds.TY_U64()
+    length := parsebase.node(c,kinds.ND_LENGTH(),span)
+    length.type = kinds.TY_U64()
+    length.lhs = ?*model.Node(parsebase.variable(c,sequence,span))
+    node := parsebase.node(c,kinds.ND_BLOCK(),span)
+    node.lhs = ?*model.Node(check.assignment(c,sequence,source,source.span))
+    node.lhs.!.next = ?*model.Node(check.assignment(c,index,zero,span))
+    node.lhs.!.next.!.next = ?*model.Node(check.assignment(c,bound,length,span))
+    loop := range_loop(c,index,bound,span)
+    node.lhs.!.next.!.next.!.next = ?*model.Node(loop)
+    item := parsebase.node(c,kinds.ND_INDEX(),span)
+    item.type = element
+    item.lhs = ?*model.Node(parsebase.variable(c,sequence,span))
+    item.rhs = ?*model.Node(parsebase.variable(c,index,span))
+    binding := check.assignment(c,value,item,name.span)
+    binding.next = loop.rhs.!.lhs
+    loop.rhs.!.lhs = ?*model.Node(binding)
+    return node
+}
+
+fn for_value(c: *model.Context) -> *model.Node {
+    token := parsebase.advance(c)
+    name := parsebase.expect(c,kinds.TK_IDENT(),"loop variable")
+    _ = parsebase.expect(c,kinds.TK_IN(),"'in'")
+    first := parsebase.peek(c)
+    source := expression(c,0)
+    saved_symbols := c.symbol_count
+    saved_frame := c.frame_used
+    node: ?*model.Node
+    if parsebase.peek(c).kind == kinds.TK_RANGE() { node = ?*model.Node(range_for(c,name,first,source,token.span)) }
+    else { node = ?*model.Node(collection_for(c,name,source,token.span)) }
+    c.symbol_count = saved_symbols
+    c.frame_used = saved_frame
+    return node.!
+}
+
+fn loop_jump(c: *model.Context) -> *model.Node {
+    token := parsebase.advance(c)
+    if c.active_loop < 0 {
+        if token.kind == kinds.TK_BREAK() { types.fail(c,token.span,"break outside a loop") }
+        types.fail(c,token.span,"continue outside a loop")
+    }
+    kind := kinds.ND_CONTINUE()
+    if token.kind == kinds.TK_BREAK() { kind = kinds.ND_BREAK() }
+    node := parsebase.node(c,kind,token.span)
+    node.slot = c.active_loop
+    node.cleanup = cleanup.capture(c,c.loop_boundary)
+    return node
+}
+
+fn return_value(c: *model.Context) -> *model.Node {
+    token := parsebase.advance(c)
+    if c.current_function == nothing { types.fail(c,token.span,"return outside a function") }
+    function := c.current_function.!
+    node := parsebase.node(c,kinds.ND_RETURN(),token.span)
+    node.function = c.current_function
+    type := kinds.TY_VOID()
+    if parsebase.peek(c).kind != kinds.TK_NEWLINE() and parsebase.peek(c).kind != kinds.TK_RBRACE() and parsebase.peek(c).kind != kinds.TK_EOF() {
+        node.lhs = ?*model.Node(expected(c,function.result))
+        type = node.lhs.!.type
+    }
+    if type != function.result { types.fail(c,token.span,"return type mismatch") }
+    cleanup.finish_return(c,node)
+    return node
+}
+
+fn error_handler(c: *model.Context, source: *model.Node, span: model.Span) -> *model.Node {
+    node := parsebase.node(c,kinds.ND_HANDLE(),span)
+    node.type = c.types[source.type].element
+    node.lhs = ?*model.Node(source)
+    node.slot = parsebase.reserve(c,source.type,span)
+    saved_symbols := c.symbol_count
+    saved_frame := c.frame_used
+    binding := -1
+    if parsebase.peek(c).kind == kinds.TK_PIPE() {
+        _ = parsebase.advance(c)
+        name := parsebase.expect(c,kinds.TK_IDENT(),"error binding name")
+        _ = parsebase.expect(c,kinds.TK_PIPE(),"'|'")
+        binding = parsebase.declare(c,name,c.types[source.type].error_type)
+    }
+    if parsebase.peek(c).kind == kinds.TK_LBRACE() { node.rhs = ?*model.Node(block(c)) }
+    else if parsebase.peek(c).kind == kinds.TK_RETURN() { node.rhs = ?*model.Node(return_value(c)) }
+    else if parsebase.peek(c).kind == kinds.TK_BREAK() or parsebase.peek(c).kind == kinds.TK_CONTINUE() { node.rhs = ?*model.Node(loop_jump(c)) }
+    else { types.fail(c,parsebase.peek(c).span,"error handler must exit with return, break, or continue") }
+    if node.type != kinds.TY_VOID() and not check.always_transfers(node.rhs.!,true) { types.fail(c,span,"error handler must exit on every path") }
+    if binding >= 0 {
+        wrapper := parsebase.node(c,kinds.ND_BLOCK(),span)
+        captured := snapshot(c,source.type,node.slot,span)
+        wrapper.lhs = ?*model.Node(check.assignment(c,binding,check.error_conversion(c,c.types[source.type].error_type,captured,span),span))
+        wrapper.lhs.!.next = node.rhs
+        node.rhs = ?*model.Node(wrapper)
+    }
+    c.symbol_count = saved_symbols
+    c.frame_used = saved_frame
+    return node
+}
+
+fn defer_value(c: *model.Context) -> *model.Node {
+    token := parsebase.advance(c)
+    if c.current_scope == nothing { types.fail(c,token.span,"defer requires a block scope") }
+    call := expression(c,0)
+    if call.kind != kinds.ND_CALL() { types.fail(c,token.span,"defer requires a function call") }
+    if types.must_use(c,call.type) { types.fail(c,token.span,"deferred result must be handled; use a wrapper function") }
+    c.frame_used = c.peak_bytes
+    parsebase.end_statement(c)
+    item := memory.cleanup(c)
+    item.call = ?*model.Node(call)
+    item.next = c.current_scope.!.defers
+    c.current_scope.!.defers = ?*model.Cleanup(item)
+    return parsebase.node(c,kinds.ND_DEFER(),token.span)
+}
+
+fn discard(c: *model.Context) -> *model.Node {
+    token := parsebase.advance(c)
+    _ = parsebase.advance(c)
+    node := parsebase.node(c,kinds.ND_DISCARD(),token.span)
+    node.type = kinds.TY_VOID()
+    node.lhs = ?*model.Node(expected(c,-1))
+    parsebase.end_statement(c)
+    return node
+}
+
+fn control(c: *model.Context) -> *model.Node {
+    kind := parsebase.peek(c).kind
+    if kind == kinds.TK_IF() { return if_mode(c,false) }
+    if kind == kinds.TK_SWITCH() { return switch_value(c) }
+    if kind == kinds.TK_WHILE() { return while_value(c) }
+    if kind == kinds.TK_FOR() { return for_value(c) }
+    if kind == kinds.TK_RETURN() { return return_value(c) }
+    return loop_jump(c)
+}
+
+pub fn statement(c: *model.Context) -> ?*model.Node {
+    parsebase.enter(c,parsebase.peek(c).span)
+    defer parsebase.leave(c)
+    parsebase.skip_newlines(c)
+    token := parsebase.peek(c)
+    kind := token.kind
+    if kind == kinds.TK_EOF() or kind == kinds.TK_RBRACE() { return nothing }
+    if kind == kinds.TK_IDENT() and str.equal(token.text.!,"_") and parsebase.peek2(c).kind == kinds.TK_ASSIGN() { return ?*model.Node(discard(c)) }
+    if kind != kinds.TK_IDENT() and kind != kinds.TK_STRING() and token.text != nothing and (operators.assignment(parsebase.peek2(c).kind) or parsebase.peek2(c).kind == kinds.TK_COLON()) {
+        types.fail(c,token.span,parsebase.quoted(c,"reserved name '",token))
+    }
+    if kind == kinds.TK_IDENT() and operators.assignment(parsebase.peek2(c).kind) { return ?*model.Node(assignment(c)) }
+    if kind == kinds.TK_IDENT() and parsebase.peek2(c).kind == kinds.TK_COLON() { return ?*model.Node(typed_declaration(c)) }
+    if kind == kinds.TK_DEFER() { return ?*model.Node(defer_value(c)) }
+    if kind == kinds.TK_IF() or kind == kinds.TK_WHILE() or kind == kinds.TK_FOR() or kind == kinds.TK_SWITCH() or kind == kinds.TK_BREAK() or kind == kinds.TK_CONTINUE() or kind == kinds.TK_RETURN() {
+        node := control(c)
+        parsebase.end_statement(c)
+        return ?*model.Node(node)
+    }
+    value := expression(c,0)
+    if operators.assignment(parsebase.peek(c).kind) {
+        op := parsebase.advance(c)
+        if op.kind == kinds.TK_COLONEQ() { types.fail(c,op.span,"declaration requires a name") }
+        rhs := expected(c,value.type)
+        assigned := check.store(c,value,rhs,op.span)
+        if op.kind != kinds.TK_ASSIGN() {
+            _ = check.binary(c,operators.assignment_kind(op.kind),value,rhs)
+            assigned.kind = kinds.ND_COMPOUND()
+            assigned.value = i64(operators.assignment_kind(op.kind))
+        }
+        value = assigned
+    }
+    parsebase.end_statement(c)
+    if types.must_use(c,value.type) and value.kind != kinds.ND_ASSIGN() {
+        if types.optional(c,value.type) { types.fail(c,value.span,"optional result must be used; write _ = ... to discard") }
+        types.fail(c,value.span,"error result must be used; write _ = ... to discard")
+    }
+    return ?*model.Node(value)
+}
+
+pub fn functions(c: *model.Context) {
+    declaration.collect_types(c)
+    declaration.collect_functions(c)
+    current := c.functions
+    while current != nothing { abi.assign_parameters(c,current.!)
+        current = current.!.next }
+    main_function: ?*model.Function
+    current = c.functions
+    while current != nothing {
+        function := current.!
+        if function.external { current = function.next
+            continue }
+        c.current_function = current
+        if parsebase.is_main(c,function) { main_function = current }
+        c.symbol_count = 0
+        c.frame_used = 0
+        c.peak_bytes = 0
+        if abi.memory_return(c,function.result) {
+            pointer := types.pointer(c,function.result,function.name.!.span)
+            function.return_slot = parsebase.reserve(c,pointer,function.name.!.span)
+        }
+        parameter := function.parameters
+        while parameter != nothing {
+            item := parameter.!
+            slot := parsebase.declare(c,item.name.!,item.type)
+            item.slot = c.symbols[slot].offset
+            parameter = item.next
+        }
+        c.position = function.body_start
+        function.body = ?*model.Node(block(c))
+        function.frame_slots = c.peak_bytes
+        if function.result != kinds.TY_VOID() and not check.always_transfers(function.body.!,false) {
+            types.fail(c,function.name.!.span,"not all paths return a value")
+        }
+        current = function.next
+    }
+    if main_function == nothing and not c.library_mode { types.fail(c,parsebase.at(c,0).span,"missing main function") }
+    if main_function != nothing and not c.library_mode {
+        function := main_function.!
+        if function.parameter_count != 0 or function.result != kinds.TY_I32() { types.fail(c,function.name.!.span,"main must have no parameters and return i32") }
+    }
+    c.current_function = nothing
+}
+
+pub fn program(c: *model.Context) -> ?*model.Node {
+    parsebase.skip_newlines(c)
+    module_program := false
+    if entry := c.entry_module { module_program = entry.imports != nothing or not str.equal(entry.name.!,"@entry") }
+    kind := parsebase.peek(c).kind
+    if module_program or kind == kinds.TK_FN() or kind == kinds.TK_STRUCT() or kind == kinds.TK_UNION() or kind == kinds.TK_PUB() or kind == kinds.TK_EXTERN() or kind == kinds.TK_EXPORT() {
+        c.declaration_mode = true
+        functions(c)
+        return nothing
+    }
+    if c.library_mode {
+        if kind != kinds.TK_EOF() { types.fail(c,parsebase.peek(c).span,"library mode requires declarations") }
+        return nothing
+    }
+    head := model.Node{}
+    tail := &head
+    while true {
+        item := statement(c)
+        if item == nothing { break }
+        tail.next = item
+        tail = item.!
+    }
+    if parsebase.peek(c).kind == kinds.TK_RBRACE() { types.fail(c,parsebase.peek(c).span,"unexpected '}'") }
+    return head.next
+}

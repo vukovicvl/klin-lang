@@ -1,0 +1,8 @@
+// error: unknown field
+union Choice { First: { value: i32 }, Second: { other: bool } }
+fn main() -> i32 { value := Choice.First{value: 7}
+    switch value {
+        First item => return i32(item.other)
+        Second item => return i32(item.other)
+    }
+}

@@ -1,0 +1,7 @@
+// expect: 3
+struct Empty { }
+fn main() -> i32 { values := [Empty{}, Empty{}, Empty{}]
+    total := 0
+    for value in values[..] { total += 1 }
+    return total
+}

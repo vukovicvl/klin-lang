@@ -1,0 +1,20 @@
+extern "c" fn malloc(size: u64) -> ?*void
+extern "c" fn free(pointer: ?*void)
+
+union AllocError { OutOfMemory: void }
+
+fn compute() -> i32!AllocError {
+    memory := malloc(8)
+    if raw := memory {
+        defer free(memory)
+        value := *i64(raw)
+        value.* = 7
+        return ok(i32(value.*))
+    }
+    return i32!AllocError(AllocError.OutOfMemory{})
+}
+
+fn main() -> i32 {
+    value := compute() else return 1
+    return value
+}

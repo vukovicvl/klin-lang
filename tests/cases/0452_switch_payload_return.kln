@@ -1,0 +1,10 @@
+// expect: 12
+union Shape { Circle: { radius: i32 }, Rect: { width: i32, height: i32 }, Point: void }
+fn area(shape: Shape) -> i32 {
+    switch shape {
+        Circle circle => return circle.radius * circle.radius
+        Rect rectangle => return rectangle.width * rectangle.height
+        Point => return 0
+    }
+}
+fn main() -> i32 { return area(Shape.Rect{width: 3, height: 4}) }

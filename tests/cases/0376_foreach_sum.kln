@@ -1,0 +1,6 @@
+// expect: 10
+fn main() -> i32 { values := [1, 2, 3, 4]
+    total := 0
+    for value in values[..] { total += value }
+    return total
+}

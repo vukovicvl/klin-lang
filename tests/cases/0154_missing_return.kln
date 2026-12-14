@@ -1,0 +1,2 @@
+// error: not all paths return a value
+fn main() -> i32 { if true { return 1 } }

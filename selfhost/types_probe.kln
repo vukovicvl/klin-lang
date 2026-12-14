@@ -1,0 +1,218 @@
+import selfhost.model
+import selfhost.memory
+import selfhost.types
+import selfhost.kinds
+import selfhost.abi
+import std.arena
+import std.io
+import std.fmt
+
+fn field(c: *model.Context, name: str, type: i32, span: model.Span) -> *model.Field {
+    item := memory.field(c)
+    item.name = ?*model.Token(types.name_token(c,name,kinds.TK_IDENT(),span))
+    item.type = type
+    return item
+}
+
+fn variant(c: *model.Context, name: str, type: i32, tag: i32, span: model.Span) -> *model.Variant {
+    item := memory.variant(c)
+    item.name = ?*model.Token(types.name_token(c,name,kinds.TK_IDENT(),span))
+    item.type = type
+    item.tag = tag
+    return item
+}
+
+fn record(c: *model.Context, span: model.Span) -> i32 {
+    type := types.create(c,kinds.TYPE_STRUCT(),span)
+    first := field(c,"first",kinds.TY_F32(),span)
+    second := field(c,"second",kinds.TY_I8(),span)
+    third := field(c,"third",kinds.TY_F64(),span)
+    first.next = ?*model.Field(second)
+    second.next = ?*model.Field(third)
+    c.types[type].fields = ?*model.Field(first)
+    types.finish(c,type,span)
+    return type
+}
+
+fn choice(c: *model.Context, payload: i32, span: model.Span) -> i32 {
+    type := types.create(c,kinds.TYPE_UNION(),span)
+    c.types[type].name = ?*model.Token(types.name_token(c,"Error",kinds.TK_IDENT(),span))
+    empty := variant(c,"Empty",kinds.TY_VOID(),0,span)
+    data := variant(c,"Data",payload,1,span)
+    empty.next = ?*model.Variant(data)
+    c.types[type].variants = ?*model.Variant(empty)
+    c.types[type].variant_count = 2
+    types.finish(c,type,span)
+    return type
+}
+
+fn invalid(c: *model.Context, mode: u8, span: model.Span) {
+    if mode == 99 {
+        type := types.create(c,kinds.TYPE_STRUCT(),span)
+        c.types[type].fields = ?*model.Field(field(c,"cycle",type,span))
+        types.finish(c,type,span)
+    }
+    if mode == 118 { _ = types.array(c,kinds.TY_VOID(),3,span) }
+    if mode == 115 { _ = types.slice(c,kinds.TY_VOID(),span) }
+    if mode == 111 { _ = types.array(c,kinds.TY_I64(),2147483615,span) }
+    if mode == 101 { _ = types.result(c,kinds.TY_I32(),kinds.TY_I32(),span) }
+    if mode == 117 { types.finish(c,types.create(c,kinds.TYPE_UNION(),span),span) }
+    if mode == 114 {
+        type := types.create(c,kinds.TYPE_UNION(),span)
+        c.types[type].name = ?*model.Token(types.name_token(c,"Error",kinds.TK_IDENT(),span))
+        c.types[type].variants = ?*model.Variant(variant(c,"ok",kinds.TY_VOID(),0,span))
+        c.types[type].variant_count = 1
+        types.finish(c,type,span)
+        _ = types.result(c,kinds.TY_I32(),type,span)
+    }
+    if mode == 109 {
+        for index in 0..1020 { _ = types.array(c,kinds.TY_I32(),index,span) }
+    }
+}
+
+fn build(c: *model.Context, span: model.Span) {
+    pointer := types.pointer(c,kinds.TY_I32(),span)
+    _ = types.pointer(c,kinds.TY_I32(),span)
+    optional := types.optional_type(c,pointer,span)
+    array := types.array(c,kinds.TY_I32(),3,span)
+    _ = types.array(c,kinds.TY_I32(),3,span)
+    _ = types.slice(c,kinds.TY_I32(),span)
+    _ = types.optional_type(c,kinds.TY_I32(),span)
+    _ = types.optional_type(c,optional,span)
+    _ = types.optional_type(c,kinds.TY_VOID(),span)
+    _ = types.array(c,optional,2,span)
+    payload := record(c,span)
+    error := choice(c,payload,span)
+    _ = types.optional_type(c,payload,span)
+    _ = types.result(c,kinds.TY_I32(),error,span)
+    _ = types.result(c,array,error,span)
+    _ = types.optional_type(c,kinds.TY_F64(),span)
+    _ = types.optional_type(c,kinds.TY_F32(),span)
+    empty_error := choice(c,kinds.TY_VOID(),span)
+    _ = types.result(c,kinds.TY_F64(),empty_error,span)
+    recursive := types.create(c,kinds.TYPE_STRUCT(),span)
+    recursive_pointer := types.pointer(c,recursive,span)
+    next := types.optional_type(c,recursive_pointer,span)
+    first := field(c,"value",kinds.TY_I32(),span)
+    first.next = ?*model.Field(field(c,"next",next,span))
+    c.types[recursive].fields = ?*model.Field(first)
+    types.finish(c,recursive,span)
+    _ = types.array(c,pointer,0,span)
+    _ = types.optional_type(c,pointer,span)
+    _ = types.slice(c,kinds.TY_I32(),span)
+    _ = types.result(c,array,error,span)
+}
+
+fn number(a: *arena.Arena, value: i32) {
+    text := fmt.signed(a,i64(value)) orelse "?"
+    io.print(text) else return
+    io.print(",") else return
+}
+
+fn dump(c: *model.Context, a: *arena.Arena) {
+    for index in 0..c.type_count {
+        info := &c.types[index]
+        io.print("T:") else return
+        number(a,index)
+        number(a,info.kind)
+        number(a,info.size)
+        number(a,info.alignment)
+        number(a,i32(info.zeroable))
+        number(a,i32(info.signed_integer))
+        number(a,info.state)
+        number(a,info.element)
+        number(a,info.length)
+        number(a,info.variant_count)
+        number(a,info.payload_offset)
+        number(a,info.tag_type)
+        number(a,i32(info.optional))
+        number(a,info.error_type)
+        io.print("\n") else return
+        current_field := info.fields
+        while current_field != nothing {
+            item := current_field.!
+            io.print("F:") else return
+            number(a,item.type)
+            number(a,item.offset)
+            io.print("\n") else return
+            current_field = item.next
+        }
+        current_variant := info.variants
+        while current_variant != nothing {
+            item := current_variant.!
+            io.print("V:") else return
+            number(a,item.type)
+            number(a,item.tag)
+            io.print("\n") else return
+            current_variant = item.next
+        }
+    }
+}
+
+fn dump_abi(c: *model.Context, a: *arena.Arena) {
+    for index in 0..c.type_count {
+        layout := abi.layout(c,index)
+        io.print("A:") else return
+        number(a,index)
+        number(a,layout.chunks)
+        number(a,layout.classes[0])
+        number(a,layout.classes[1])
+        io.print("\n") else return
+    }
+}
+
+fn dump_parameters(c: *model.Context, a: *arena.Arena, span: model.Span) {
+    dd := types.array(c,kinds.TY_F64(),2,span)
+    mixed := record(c,span)
+    large := types.array(c,kinds.TY_I64(),3,span)
+    float64 := kinds.TY_F64()
+    float32 := kinds.TY_F32()
+    integer64 := kinds.TY_I64()
+    for scenario in 0..3 {
+        arguments: [13]i32 = [float64,float64,float64,float64,float64,float64,float64,dd,float64,mixed,integer64,large,integer64]
+        if scenario == 2 { arguments = [integer64,integer64,integer64,integer64,integer64,integer64,mixed,float64,dd,float32,large,float64,integer64] }
+        function := model.Function{}
+        if scenario == 1 { function.result = large }
+        tail: ?*model.Parameter
+        for index in 0..13 {
+            parameter := memory.parameter(c)
+            parameter.name = ?*model.Token(types.name_token(c,"p",kinds.TK_IDENT(),span))
+            parameter.type = arguments[index]
+            if previous := tail { previous.next = ?*model.Parameter(parameter) }
+            else { function.parameters = ?*model.Parameter(parameter) }
+            tail = ?*model.Parameter(parameter)
+        }
+        abi.assign_parameters(c,&function)
+        io.print("P:") else return
+        number(a,scenario)
+        number(a,function.stack_bytes)
+        io.print("\n") else return
+        current := function.parameters
+        while current != nothing {
+            parameter := current.!
+            number(a,parameter.type)
+            number(a,parameter.register_index)
+            number(a,parameter.registers[0])
+            number(a,parameter.registers[1])
+            number(a,parameter.stack_offset)
+            io.print("\n") else return
+            current = parameter.next
+        }
+    }
+}
+
+fn main() -> i32 {
+    a := arena.Arena{}
+    defer arena.release(&a)
+    c := model.Context{}
+    types.init(&c,&a)
+    span := model.Span{path:?str("<types>"),source:?str(""),line:1,column:1,length:1,start:0}
+    input: [1]u8
+    _ = io.read_some(0,input[..]) else return 1
+    invalid(&c,input[0],span)
+    build(&c,span)
+    dump(&c,&a)
+    dump_abi(&c,&a)
+    dump_parameters(&c,&a,span)
+    return 0
+}

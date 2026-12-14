@@ -1,0 +1,14 @@
+// expect: 8
+union Choice { First: void, Second: void }
+fn main() -> i32 { outer := Choice.First{}
+    inner := Choice.Second{}
+    switch outer {
+        First => {
+            switch inner {
+                First => return 1
+                Second => return 8
+            }
+        }
+        Second => return 0
+    }
+}

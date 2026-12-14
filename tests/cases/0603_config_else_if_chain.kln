@@ -1,0 +1,6 @@
+// expect: 7
+fn main() -> i32 {
+    if @os == .windows { return first_missing }
+    else if true { return 7 }
+    else { return second_missing }
+}

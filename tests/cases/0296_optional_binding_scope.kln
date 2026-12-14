@@ -1,0 +1,4 @@
+// error: undeclared variable 'pointer'
+fn main() -> i32 { value := 7
+if pointer := ?*i32(&value) { pointer.* = 8 }
+return pointer.* }

@@ -1,0 +1,7 @@
+// expect: 12
+sum := 0
+for index in 0..7 {
+if index % 2 != 0 { continue }
+sum = sum + index
+}
+sum

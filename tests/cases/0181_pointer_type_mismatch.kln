@@ -1,0 +1,6 @@
+// error: cannot assign
+fn main() -> i32 { number := 1
+flag := true
+pointer := &number
+pointer = &flag
+return 0 }

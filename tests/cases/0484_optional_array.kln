@@ -1,0 +1,9 @@
+// expect: 6
+fn main() -> i32 { maybe := ?[3]u8([1, 2, 3])
+    if values := maybe {
+        total := 0
+        for value in values[..] { total += i32(value) }
+        return total
+    }
+    return 0
+}

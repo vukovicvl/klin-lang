@@ -1,0 +1,4 @@
+// expect: 1
+fn main() -> i32 { text: [3]u8 = ['A','\n','\0']
+if text[0] == 65u8 and text[1] == 10u8 and text[2] == 0u8 { return 1 }
+return 0 }

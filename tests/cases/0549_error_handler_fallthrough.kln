@@ -1,0 +1,6 @@
+// error: error handler must exit on every path
+union Failure { Missing: void }
+fn work() -> i32!Failure { return ok(7) }
+fn main() -> i32 { value := work() else |error| { }
+    return value
+}

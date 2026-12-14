@@ -1,0 +1,8 @@
+// expect: 79
+union Message { Text: { text: str }, Empty: void }
+fn main() -> i32 { value := Message.Text{text: "Klin"}
+    switch value {
+        Text message => return i32(message.text[0]) + i32(message.text.len)
+        Empty => return 0
+    }
+}

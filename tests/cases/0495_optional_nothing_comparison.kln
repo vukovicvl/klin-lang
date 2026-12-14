@@ -1,0 +1,6 @@
+// expect: 7
+fn main() -> i32 { absent: ?i32 = nothing
+    present := ?i32(0)
+    if absent == nothing and present != nothing { return 7 }
+    return 0
+}

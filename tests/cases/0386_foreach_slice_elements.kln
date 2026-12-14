@@ -1,0 +1,6 @@
+// expect: 6
+fn main() -> i32 { rows := ["abc", "def"]
+    total := 0
+    for row in rows[..] { total += i32(row.len) }
+    return total
+}

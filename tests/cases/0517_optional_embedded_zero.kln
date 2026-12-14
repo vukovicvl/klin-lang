@@ -1,0 +1,7 @@
+// expect: 0
+struct Point { x: i32 }
+struct Box { point: ?Point }
+fn main() -> i32 { box := Box{}
+    if point := box.point { return 1 }
+    return 0
+}

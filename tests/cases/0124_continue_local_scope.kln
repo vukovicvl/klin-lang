@@ -1,0 +1,8 @@
+// expect: 3
+index := 0
+while index < 3 {
+local := index
+index = local + 1
+continue
+}
+index

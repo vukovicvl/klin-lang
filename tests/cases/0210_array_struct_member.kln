@@ -1,0 +1,4 @@
+// expect: 7
+struct Values { items: [2]i32, ready: bool }
+fn main() -> i32 { value := Values{items:[3,4], ready:true}
+return value.items[0]+value.items[1] }

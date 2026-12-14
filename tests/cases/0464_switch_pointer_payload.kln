@@ -1,0 +1,10 @@
+// expect: 9
+union Choice { Reference: { value: *i32 }, Empty: void }
+fn main() -> i32 { number := 3
+    value := Choice.Reference{value: &number}
+    switch value {
+        Reference reference => reference.value.* += 6
+        Empty => 0
+    }
+    return number
+}

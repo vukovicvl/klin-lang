@@ -1,0 +1,6 @@
+// error: redeclaration of 'value'
+fn main() -> i32 { values := [1]
+    value := 3
+    for value in values[..] { }
+    return value
+}

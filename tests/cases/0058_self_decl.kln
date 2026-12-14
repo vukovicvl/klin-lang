@@ -1,0 +1,2 @@
+// error: undeclared variable 'x'
+x := x

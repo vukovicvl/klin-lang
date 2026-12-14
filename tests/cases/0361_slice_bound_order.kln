@@ -1,0 +1,9 @@
+// expect: 14
+fn mark(counter: *i32, value: i32) -> i32 { counter.* = counter.* * 10 + value
+    return value
+}
+fn main() -> i32 { counter := 0
+    values := [1, 2, 3, 4]
+    view := values[mark(&counter, 1)..mark(&counter, 2)]
+    return counter + view[0]
+}

@@ -1,0 +1,11 @@
+// expect: 6
+outer := 0
+sum := 0
+while outer < 3 {
+outer = outer + 1
+while true {
+sum = sum + 2
+break
+}
+}
+sum

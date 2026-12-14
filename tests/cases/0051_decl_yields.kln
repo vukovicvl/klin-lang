@@ -1,0 +1,3 @@
+// declaration yields its value
+// expect: 7
+x := 7

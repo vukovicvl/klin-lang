@@ -1,0 +1,9 @@
+checksum := 0
+for number in 1..101 {
+    if number % 15 == 0 { checksum += 15 }
+    else if number % 3 == 0 { checksum += 3 }
+    else if number % 5 == 0 { checksum += 5 }
+    else { checksum += number }
+}
+// No output API yet: 2873 modulo 256 is exit code 57.
+checksum

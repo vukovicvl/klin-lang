@@ -1,0 +1,7 @@
+// expect: 7
+struct Large { values: [6]i32 }
+fn change(value: Large) -> i32 { value.values[0] = 99
+return value.values[1] }
+fn main() -> i32 { original := Large{values:[3,4,0,0,0,0]}
+result := change(original)
+return original.values[0]+result }

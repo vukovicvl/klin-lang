@@ -1,0 +1,9 @@
+// expect: 75
+fn name() -> str { return "Klin" }
+fn clobber() -> i32 { buffer: [64]i32
+    return buffer[0]
+}
+fn main() -> i32 { text := name()
+    clobber()
+    return i32(text[0])
+}

@@ -1,0 +1,4 @@
+// expect: 7
+extern "c" fn free(pointer: ?*void)
+fn main() -> i32 { free(nothing)
+return 7 }

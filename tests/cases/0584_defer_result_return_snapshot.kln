@@ -1,0 +1,11 @@
+// expect: 7
+union Failure { Code: { value: i32 } }
+fn change(result: *(i32!Failure)) { result.* = i32!Failure(Failure.Code{value: 9}) }
+fn work() -> i32!Failure { result := i32!Failure(Failure.Code{value: 7})
+    defer change(&result)
+    return result
+}
+fn main() -> i32 { switch work() {
+    ok value => return value
+    Code error => return error.value
+} }

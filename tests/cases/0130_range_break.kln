@@ -1,0 +1,7 @@
+// expect: 3
+sum := 0
+for index in 0..10 {
+if index == 3 { break }
+sum = sum + index
+}
+sum

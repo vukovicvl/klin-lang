@@ -1,0 +1,4 @@
+// error: try requires a function returning T!E
+union Failure { Missing: void }
+fn work() -> i32!Failure { return ok(7) }
+fn main() -> i32 { return try work() }

@@ -1,0 +1,6 @@
+// expect: 66
+fn main() -> i32 { text := "abc"
+    bytes: []u8 = text
+    bytes[1] = 'B'
+    return i32(text[1])
+}

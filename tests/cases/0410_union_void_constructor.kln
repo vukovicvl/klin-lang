@@ -1,0 +1,5 @@
+// expect: 2
+union Color { Red: void, Green: void, Blue: void }
+fn main() -> i32 { color := Color.Blue{}
+    return i32(*u8(&color).*)
+}

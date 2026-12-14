@@ -1,0 +1,6 @@
+// expect: 9
+struct Point { value: i32 }
+fn change(pointer: *i32) { pointer.* += 2 }
+fn main() -> i32 { point := Point{value:7}
+change(&point.value)
+return point.value }

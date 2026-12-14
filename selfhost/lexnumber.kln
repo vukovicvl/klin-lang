@@ -1,0 +1,153 @@
+module selfhost.lexnumber
+import selfhost.model
+import selfhost.kinds
+import selfhost.lexbase
+import selfhost.diagnostic
+import std.arena
+import std.str
+
+extern "c" fn strtof(text: *u8, end: ?*?*u8) -> f32
+extern "c" fn strtod(text: *u8, end: ?*?*u8) -> f64
+
+fn digits(s: *model.Lexer, base: i32) {
+    start := lexbase.span(s,1)
+    count := 0
+    previous := false
+    while true {
+        digit := lexbase.digit(lexbase.byte(s,0))
+        if digit >= 0 and digit < base { previous = true
+            count += 1
+            lexbase.advance(s,1)
+            continue }
+        if lexbase.byte(s,0) != 95 { break }
+        next := lexbase.digit(lexbase.byte(s,1))
+        if not previous or next < 0 or next >= base {
+            lexbase.fail(s,lexbase.span(s,1),"invalid digit separator")
+        }
+        previous = false
+        lexbase.advance(s,1)
+    }
+    if count == 0 { lexbase.fail(s,start,"expected digits in numeric literal") }
+}
+
+fn integer(s: *model.Lexer, start: i32, end: i32, base: i32, span: model.Span) -> u64 {
+    source := s.source.!
+    value := 0u64
+    for index in start..end {
+        if source[index] == 95 { continue }
+        digit := u64(lexbase.digit(source[index]))
+        if value > (18446744073709551615u64-digit)/u64(base) {
+            lexbase.fail(s,span,"integer literal too large")
+        }
+        value = value*u64(base)+digit
+    }
+    return value
+}
+
+pub fn floating(s: *model.Lexer, start: i32, end: i32, type: i32, span: model.Span) -> u64 {
+    allocation := arena.bytes(s.allocator.!,u64(end-start)+1)
+    if allocation == nothing { diagnostic.fatal("out of memory") }
+    text := allocation.!
+    source := span.source orelse s.source.!
+    length := 0
+    for index in start..end {
+        if source[index] != 95 { text[length] = source[index]
+            length += 1 }
+    }
+    text[length] = 0
+    if type == kinds.TY_F32() {
+        value := strtof(text.ptr,nothing)
+        bits := (*u32(&value)).*
+        if (bits & 0x7f800000u32) == 0x7f800000u32 { lexbase.fail(s,span,"float literal out of range") }
+        return u64(bits)
+    }
+    value := strtod(text.ptr,nothing)
+    bits := (*u64(&value)).*
+    if (bits & 0x7ff0000000000000u64) == 0x7ff0000000000000u64 {
+        lexbase.fail(s,span,"float literal out of range")
+    }
+    return bits
+}
+
+fn float_tail(s: *model.Lexer) -> bool {
+    floating := false
+    next := lexbase.byte(s,1)
+    if lexbase.byte(s,0) == 46 and next >= 48 and next <= 57 {
+        lexbase.advance(s,1)
+        digits(s,10)
+        floating = true
+    }
+    if lexbase.byte(s,0) == 101 or lexbase.byte(s,0) == 69 {
+        lexbase.advance(s,1)
+        if lexbase.byte(s,0) == 43 or lexbase.byte(s,0) == 45 { lexbase.advance(s,1) }
+        digits(s,10)
+        floating = true
+    }
+    return floating
+}
+
+fn integer_suffix(s: *model.Lexer, suffix: str, span: model.Span) -> i32 {
+    if str.equal(suffix,"i8") { return kinds.TY_I8() }
+    if str.equal(suffix,"i16") { return kinds.TY_I16() }
+    if str.equal(suffix,"i32") { return kinds.TY_I32() }
+    if str.equal(suffix,"i64") { return kinds.TY_I64() }
+    if str.equal(suffix,"u8") { return kinds.TY_U8() }
+    if str.equal(suffix,"u16") { return kinds.TY_U16() }
+    if str.equal(suffix,"u32") { return kinds.TY_U32() }
+    if str.equal(suffix,"u64") { return kinds.TY_U64() }
+    lexbase.fail(s,span,"unknown integer suffix")
+    return kinds.TY_I32()
+}
+
+fn literal_type(s: *model.Lexer, suffix: str, floating: bool, base: i32, span: model.Span) -> i32 {
+    if suffix.len == 0 {
+        if floating { return kinds.TY_F64() }
+        return kinds.TY_I32()
+    }
+    if base == 10 {
+        if str.equal(suffix,"f32") { return kinds.TY_F32() }
+        if str.equal(suffix,"f64") { return kinds.TY_F64() }
+    }
+    if floating { lexbase.fail(s,span,"unknown float suffix") }
+    return integer_suffix(s,suffix,span)
+}
+
+pub fn number(s: *model.Lexer) {
+    span := lexbase.span(s,1)
+    base := 10
+    if lexbase.byte(s,0) == 48 {
+        prefix := lexbase.byte(s,1)
+        if prefix == 120 or prefix == 88 { base = 16 }
+        if prefix == 98 or prefix == 66 { base = 2 }
+        if prefix == 111 or prefix == 79 { base = 8 }
+        if base != 10 { lexbase.advance(s,2) }
+    }
+    start := s.cursor
+    digits(s,base)
+    byte := lexbase.byte(s,0)
+    if base != 10 and byte >= 48 and byte <= 57 {
+        span.length = s.cursor-span.start+1
+        lexbase.fail(s,span,"digit out of range for base")
+    }
+    floating := false
+    if base == 10 { floating = float_tail(s) }
+    suffix_start := s.cursor
+    while lexbase.ident_char(lexbase.byte(s,0)) { lexbase.advance(s,1) }
+    source := s.source.!
+    span.length = s.cursor-span.start
+    type := literal_type(s,source[suffix_start..s.cursor],floating,base,span)
+    floating = type == kinds.TY_F32() or type == kinds.TY_F64()
+    text: ?str
+    kind := kinds.TK_NUM()
+    value := 0u64
+    if floating { text = ?str(source[start..s.cursor])
+        kind = kinds.TK_FLOAT()
+        value = floating(s,start,suffix_start,type,span) }
+    else { value = integer(s,start,suffix_start,base,span) }
+    lexbase.push(s,kind,span,text,0)
+    storage := s.tokens.!
+    token := &storage[s.count-1]
+    token.number = value
+    token.literal_type = type
+    token.suffixed = suffix_start != s.cursor
+}

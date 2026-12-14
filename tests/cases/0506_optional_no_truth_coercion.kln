@@ -1,0 +1,5 @@
+// error: condition requires bool
+fn main() -> i32 { maybe := ?i32(7)
+    if maybe { return 1 }
+    return 0
+}

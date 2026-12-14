@@ -1,0 +1,4 @@
+// expect: 109
+fn main() -> i32 { text: str = "hello"
+    return i32(text.len) + i32(text[0])
+}

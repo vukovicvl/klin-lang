@@ -1,0 +1,8 @@
+// expect: 1
+fn find(counter: *i32) -> ?i32 { counter.* += 1
+    return nothing
+}
+fn main() -> i32 { count := 0
+    _ = find(&count)
+    return count
+}

@@ -1,0 +1,6 @@
+// expect: 7
+fn mutate(values: *[2]i32) -> i32 { values.*[0] = 99
+return 0 }
+fn take(values: [2]i32,ignored: i32) -> i32 { return values[0] }
+fn main() -> i32 { values := [7,8]
+return take(values,mutate(&values)) }

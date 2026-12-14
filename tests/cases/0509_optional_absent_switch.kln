@@ -1,0 +1,7 @@
+// expect: 9
+fn main() -> i32 { maybe: ?i32
+    switch maybe {
+        has value => return value
+        nothing => return 9
+    }
+}

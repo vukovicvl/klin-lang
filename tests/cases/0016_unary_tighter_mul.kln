@@ -1,0 +1,3 @@
+// minus binds to leaf
+// expect: 18
+0-3*4+30

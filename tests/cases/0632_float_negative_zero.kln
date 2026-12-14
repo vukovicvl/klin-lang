@@ -1,0 +1,8 @@
+// expect: 7
+fn main() -> i32 { zero := -0.0
+    if bool(zero) or zero != 0.0 or zero < 0.0 or zero > 0.0 { return 1 }
+    if 1.0/zero >= 0.0 { return 2 }
+    narrow := -0.0f32
+    if bool(narrow) or narrow != 0.0 { return 3 }
+    return 7
+}

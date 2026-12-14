@@ -1,0 +1,10 @@
+// expect: 7
+union Failure { Missing: void, Invalid: { code: i32 } }
+fn find() -> i32!Failure { return ok(7) }
+fn main() -> i32 {
+    switch find() {
+        ok value => return value
+        Missing => return 1
+        Invalid problem => return problem.code
+    }
+}

@@ -1,0 +1,5 @@
+// expect: 7
+pub struct Point { x: i32 }
+fn main() -> i32 { value := Point{x: 7}
+    return value.x
+}

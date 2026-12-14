@@ -1,0 +1,2 @@
+// expect: 1
+(true == true) and (false != true) and ((2 < 3) == true)

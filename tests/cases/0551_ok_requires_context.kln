@@ -1,0 +1,4 @@
+// error: ok requires an expected T!E type
+fn main() -> i32 { value := ok(7)
+    return 0
+}

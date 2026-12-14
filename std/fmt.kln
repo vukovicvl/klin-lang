@@ -1,0 +1,51 @@
+module std.fmt
+import std.arena
+
+extern "c" fn strfromd(buffer: *u8, size: u64, format: *u8, value: f64) -> i32
+extern "c" fn strfromf(buffer: *u8, size: u64, format: *u8, value: f32) -> i32
+
+fn digits(a: *arena.Arena, value: u64, negative: bool) -> ?str {
+    if buffer := arena.bytes(a,21) {
+        cursor := 21u64
+        remaining := value
+        while remaining >= 10 {
+            cursor -= 1
+            buffer[cursor] = u8(remaining % 10)+48u8
+            remaining /= 10
+        }
+        cursor -= 1
+        buffer[cursor] = u8(remaining)+48u8
+        if negative {
+            cursor -= 1
+            buffer[cursor] = 45
+        }
+        return ?str(buffer[cursor..])
+    }
+    return nothing
+}
+
+pub fn unsigned(a: *arena.Arena, value: u64) -> ?str { return digits(a,value,false) }
+
+pub fn signed(a: *arena.Arena, value: i64) -> ?str {
+    magnitude := u64(value)
+    if value < 0 { magnitude = 0u64-magnitude }
+    return digits(a,magnitude,value<0)
+}
+
+pub fn float64(a: *arena.Arena, value: f64) -> ?str {
+    if buffer := arena.bytes(a,64) {
+        length := strfromd(buffer.ptr,buffer.len,"%.17g\0".ptr,value)
+        if length < 0 or u64(length) >= buffer.len { return nothing }
+        return ?str(buffer[..u64(length)])
+    }
+    return nothing
+}
+
+pub fn float32(a: *arena.Arena, value: f32) -> ?str {
+    if buffer := arena.bytes(a,64) {
+        length := strfromf(buffer.ptr,buffer.len,"%.9g\0".ptr,value)
+        if length < 0 or u64(length) >= buffer.len { return nothing }
+        return ?str(buffer[..u64(length)])
+    }
+    return nothing
+}

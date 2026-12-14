@@ -1,0 +1,5 @@
+// expect: 7
+fn sum(values: [2]i32) -> i32 { values[0] += 2
+return values[0]+values[1] }
+fn main() -> i32 { original := [1,2]
+return sum(original)+original[1] }

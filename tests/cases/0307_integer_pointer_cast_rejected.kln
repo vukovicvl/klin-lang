@@ -1,0 +1,3 @@
+// error: unsupported explicit cast
+fn main() -> i32 { pointer := *i32(0)
+return 0 }

@@ -1,0 +1,4 @@
+// error: undeclared variable 'value'
+fn f() -> i32 { value := 1
+return value }
+fn main() -> i32 { return value }

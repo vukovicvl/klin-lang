@@ -1,0 +1,14 @@
+// expect: 10
+fn sum(values: []i32) -> i32 {
+    total := 0
+    index := 0u64
+    while index < values.len {
+        total += values[index]
+        index += 1
+    }
+    return total
+}
+fn main() -> i32 {
+    values := [1, 2, 3, 4]
+    return sum(values[..])
+}

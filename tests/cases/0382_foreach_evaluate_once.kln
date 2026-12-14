@@ -1,0 +1,9 @@
+// expect: 7
+fn make(count: *i32) -> str { count.* += 1
+    return "abc"
+}
+fn main() -> i32 { count := 0
+    total := 0
+    for byte in make(&count) { total += 2 }
+    return total + count
+}

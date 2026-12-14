@@ -1,0 +1,14 @@
+// expect: 4
+fn count_words(text: str) -> i32 {
+    count := 0
+    inside := false
+    for byte in text {
+        space := byte == ' ' or byte == '\t' or byte == '\n' or byte == '\r'
+        if space { inside = false }
+        else if not inside { count += 1
+            inside = true
+        }
+    }
+    return count
+}
+fn main() -> i32 { return count_words("  Klin\tcounts\nfour words  ") }

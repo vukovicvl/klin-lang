@@ -1,0 +1,4 @@
+// error: switch requires a union
+fn main() -> i32 { switch 3 {
+    else => return 0
+} }

@@ -1,0 +1,6 @@
+// expect: 9
+struct Ref { value: *i32, flag: bool }
+fn main() -> i32 { value := 7
+reference := Ref{ value: &value, flag: true }
+reference.value.* += 2
+return value }

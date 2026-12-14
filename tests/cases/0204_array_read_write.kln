@@ -1,0 +1,4 @@
+// expect: 9
+fn main() -> i32 { values: [3]i32 = [1,2,3]
+values[1] = 5
+return values[0]+values[1]+values[2] }

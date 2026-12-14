@@ -1,0 +1,5 @@
+// error: optional value must be checked before field access
+struct Point { x: i32 }
+fn main() -> i32 { maybe := ?Point(Point{x: 7})
+    return maybe.x
+}

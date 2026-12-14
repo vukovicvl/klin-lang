@@ -1,0 +1,21 @@
+extern "c" fn read(fd: i32, buffer: *void, count: u64) -> i64
+
+union IoError {
+    Read: { code: i64 }
+}
+
+fn read_chunk(buffer: []u8) -> []u8!IoError {
+    count := read(0, *void(buffer.ptr), buffer.len)
+    if count < 0 { return []u8!IoError(IoError.Read{code: count}) }
+    return ok(buffer[..count])
+}
+
+fn main() -> i32 {
+    buffer: [64]u8
+    text := read_chunk(buffer[..]) else |error| {
+        switch error {
+            Read failure => return 1
+        }
+    }
+    return i32(text.len)
+}

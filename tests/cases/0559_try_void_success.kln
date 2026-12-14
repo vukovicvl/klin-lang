@@ -1,0 +1,9 @@
+// expect: 7
+union Failure { Missing: void }
+fn work() -> void!Failure { return ok() }
+fn wrap() -> i32!Failure { try work()
+    return ok(7)
+}
+fn main() -> i32 { value := wrap() else return 1
+    return value
+}

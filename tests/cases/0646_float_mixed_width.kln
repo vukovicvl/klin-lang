@@ -1,0 +1,5 @@
+// error: float operands must have the same type
+fn main() -> i32 { a := 1.0f32
+    b := 2.0f64
+    return i32(a+b)
+}

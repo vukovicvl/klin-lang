@@ -1,0 +1,6 @@
+// expect: 21
+fn make(a: i32,b: i32,c: i32,d: i32,e: i32,f: i32) -> [6]i32 { return [a,b,c,d,e,f] }
+fn main() -> i32 { values := make(1,2,3,4,5,6)
+sum := 0
+for index in 0..6 { sum += values[index] }
+return sum }

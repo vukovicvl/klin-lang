@@ -1,0 +1,2 @@
+// expect: 7
+fn main() -> i32 { return /* words, braces { }, and quotes " */ 7 }

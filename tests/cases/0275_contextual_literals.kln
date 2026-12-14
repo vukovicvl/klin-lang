@@ -1,0 +1,5 @@
+// expect: 1
+fn take(value: u64) -> u64 { return value }
+fn main() -> i32 { value: u64 = 4294967296
+if take(4294967296) == value { return 1 }
+return 0 }

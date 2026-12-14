@@ -1,0 +1,4 @@
+// declare then use
+// expect: 5
+x := 5
+x

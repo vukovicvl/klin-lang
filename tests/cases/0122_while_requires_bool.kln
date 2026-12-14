@@ -1,0 +1,2 @@
+// error: condition requires bool
+while 1 { break }

@@ -1,0 +1,5 @@
+// error: requires i32 or other integer operands
+fn main() -> i32 { values := [1, 2]
+    view := values[..true]
+    return 0
+}

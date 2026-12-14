@@ -1,0 +1,8 @@
+// error: switch requires a union
+union Choice { Empty: void }
+fn main() -> i32 { value := Choice.Empty{}
+    pointer := &value
+    switch pointer {
+        Empty => return 0
+    }
+}

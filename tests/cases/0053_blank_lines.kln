@@ -1,0 +1,7 @@
+// blank and comment lines are skipped
+// expect: 4
+
+// note
+x := 4
+
+x

@@ -1,0 +1,18 @@
+// expect: 7
+fn append(count: *i32, value: i32) { count.* = count.* * 10 + value }
+fn work(count: *i32) {
+    defer append(count, 1)
+    for outer in 0..1 {
+        defer append(count, 2)
+        for inner in 0..1 {
+            defer append(count, 3)
+            break
+        }
+        append(count, 4)
+    }
+}
+fn main() -> i32 { count := 0
+    work(&count)
+    if count == 3421 { return 7 }
+    return 1
+}

@@ -1,0 +1,9 @@
+// expect: 0
+fn fallback(counter: *i32) -> i32 { counter.* += 1
+    return 9
+}
+fn main() -> i32 { count := 0
+    maybe := ?i32(0)
+    result := maybe orelse fallback(&count)
+    return result + count
+}
